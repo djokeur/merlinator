@@ -519,7 +519,8 @@ class MerlinGUI(GUIActions):
                     self.main_tree.addToFavorite(src, new_pos)
                 self.src_widget.update()
                 self.sync_buttons_fav()
-        t.update()
+        if t:
+            t.update()
         moveitem.set("")
         self.src_widget = None
 
