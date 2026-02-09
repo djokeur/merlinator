@@ -12,13 +12,16 @@ PRÉLIMINAIRE : ACCÉDER À LA CARTE MICRO-SD.
 
 INSTALLATION.  
   Merlinator nécessite python (il a été écrit et testé sur la version 3.10 de python, mais il est probablement compatible avec d'autres versions). Python est disponible librement pour de nombreuses plateformes, en particulier Windows, MacOS ou Linux. Voir https://python.org/downloads/ pour télécharger python.
-  En plus des bibliothèques standard de python, merlinator nécessite la bibliothèque 'Pillow'. Pour installer Pillow, taper dans une invite de commande les lignes suivantes :  
-    python -m pip install --upgrade pip  
-    python -m pip install --upgrade Pillow 
-	
-  Pour bénéficier de la fonction de lecture audio (optionnelle), merlinator a besoin des bibliothèques 'pygame' et 'mutagen', disponibles elles aussi librement. Pour les installer, taper simplement les commandes suivantes :  
-    python -m pip install pygame   
-    python -m pip install mutagen 
+  
+  Il est recommandé d'utiliser un environnement virtuel pour isoler les dépendances du projet.
+
+  1. Créer l'environnement virtuel :
+     `python -m venv venv`
+  2. Activer l'environnement :
+     - MacOS / Linux : `source venv/bin/activate`
+     - Windows : `venv\Scripts\activate`
+  3. Installer les dépendances :
+     `pip install -r requirements.txt`
 
 
 LANCEMENT.  
