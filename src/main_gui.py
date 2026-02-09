@@ -460,6 +460,13 @@ class MerlinGUI(GUIActions):
                             new_pos = 'end'
                     else:
                         dest = src
+                    
+                    if src == dest:
+                        t.update()
+                        moveitem.set("")
+                        self.src_widget = None
+                        return
+
                     if new_pos is None:
                         if t.set(dest, "type") in ['4', '36']: # destination is a file
                             if t.parent(dest)==t.parent(src) and t.index(dest)>=t.index(src):

@@ -97,7 +97,7 @@ class GUIActions(tk.Tk):
         w = event.widget
         if w == self.main_tree:
             selected_node = w.selection()
-            if selected_node and self.fav_tree.exists(selected_node):
+            if selected_node and self.fav_tree.exists(selected_node[0]):
                 if self.fav_tree.selection() != selected_node:
                     self.fav_tree.selection_set(selected_node)
                     self.fav_tree.see(selected_node)
