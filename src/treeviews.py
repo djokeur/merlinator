@@ -14,6 +14,8 @@ from time import time
 from io_utils import *
 
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+RES_DIR = os.path.join(os.path.dirname(SCRIPT_DIR), 'res')
 
 class MerlinTree(Treeview):
 
@@ -107,11 +109,11 @@ class MerlinMainTree(MerlinTree):
     favItem = {'id': 2, 'parent_id': 1, 'order': 0, 'nb_children': 0,
                'fav_order': 0, 'type': 10, 'limit_time': 0, 'add_time': 0, 
                'uuid': 'cd6949db-7c5f-486a-aa2b-48a80a7950d5', 'title': 'Merlin_favorite', 
-               'imagepath': '../res/defaultPics.zip', 'soundpath': ''}
+               'imagepath': os.path.join(RES_DIR, 'defaultPics.zip'), 'soundpath': ''}
     recentItem = {'id': 3, 'parent_id': 1, 'order': 1, 'nb_children': 0, 
                   'fav_order': 0, 'type': 18, 'limit_time': 0, 'add_time': 0, 
                   'uuid': '8794f486-c461-4ace-a44b-85c359f84017', 'title': 'Merlin_discover', 
-                  'imagepath': '../res/defaultPics.zip', 'soundpath': ''}
+                  'imagepath': os.path.join(RES_DIR, 'defaultPics.zip'), 'soundpath': ''}
     defaultItems = [rootItem, favItem, recentItem]
     
     def __init__(self, parent, root=None):
@@ -492,7 +494,7 @@ class MerlinMainTree(MerlinTree):
                     # dirname, basename = os.path.split(filepath)
                 
         with Image.open(filepath) as image:
-            image_small = image.resize((40, 40), Image.ANTIALIAS)
+            image_small = image.resize((40, 40), Image.Resampling.LANCZOS)
             self.rootGUI.thumbnails[uuid] = ImageTk.PhotoImage(image_small)
         
         self.item(current_node, image=self.rootGUI.thumbnails[uuid])

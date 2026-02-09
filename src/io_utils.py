@@ -159,7 +159,7 @@ def export_merlin_to_zip(items: List[Dict[str, Any]], zfile: zipfile.ZipFile) ->
                 if imagepath[-4:] == '.jpg':
                     if os.path.exists(imagepath):
                         with Image.open(imagepath) as image:
-                            image_icon = image.resize((128,128), Image.ANTIALIAS)
+                            image_icon = image.resize((128,128), Image.Resampling.LANCZOS)
                             with zfile.open(filename, "w") as fout:
                                 image_icon.save(fout, "JPEG", mode='RGB', optimize=False, progressive=False)
                     else:
