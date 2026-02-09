@@ -346,58 +346,30 @@ class MerlinMainTree(MerlinTree):
 
     def add_sound(self):
         current_node = self.selection()
-        playlist_dirname = os.path.dirname(self.rootGUI.playlistpath)
+        playlist_path = getattr(self.rootGUI, 'playlistpath', None)
+        playlist_dirname = os.path.dirname(playlist_path) if playlist_path else ''
         filepaths = filedialog.askopenfilename(initialdir=playlist_dirname, filetypes=[('mp3', '*.mp3')], multiple=True)
         if not filepaths:
             return
         for filepath in filepaths:
             dirname, basename = os.path.split(filepath)
-            # if dirname != playlist_dirname:
-                # answer = tk.messagebox.askyesnocancel("Copier Fichier?", "Copier le fichier dans le dossier de la playlist ?")
-                # if answer is None:
-                    # return
-                # elif answer:
-                    # new_filepath = playlist_dirname + basename
-                    # if os.path.exists(new_filepath):
-                        # answer = tk.messagebox.askokcancel("Fichier existant", "Le fichier existe déjà. L'écraser ?")
-                        # if not answer:
-                            # return
-                    # shutil.copyfile(filepath, new_filepath)
-                    # filepath = new_filepath
-                    # dirname, basename = os.path.split(filepath)        
-            uuid, ext = os.path.splitext(basename)
-            # check length
-            b = uuid.encode('UTF-8')
-            new_filepath = filepath
-            while len(b)>64:
-                b = b[:65]
-                valid = False
-                while not valid:
-                    b = b[:-1]
-                    try:
-                        new_root = b.decode('UTF-8')
-                        valid = uuid.startswith(new_root)
-                    except UnicodeError:
-                        pass
-                new_basename = new_root + ext
-                answer = tk.messagebox.askokcancel("Nom de fichier trop long", f"Le nom de fichier '{basename}' est trop long.\nLe copier sous un nouveau nom ?")
-                if not answer:
-                    return
-                new_filepath = tk.filedialog.asksaveasfilename(initialdir=dirname, initialfile=new_basename, filetypes=[('mp3', '*.mp3')], multiple=False)
-                if not new_filepath:
-                    return
-                new_dirname, new_basename = os.path.split(new_filepath)
-                new_uuid, ext = os.path.splitext(new_basename)
-                b = new_uuid.encode('UTF-8')
-            if new_filepath != filepath:
-                uuid = new_uuid
-                filepath = new_filepath                
-                shutil.copyfile(filepath, new_filepath)
-            iid = self.insert(self.parent(current_node), self.index(current_node)+1, text=' \u266A ' + uuid, tags='sound')
+            title, ext = os.path.splitext(basename)
+            
+            # Generate a compliant UUID
+            new_uuid = str(uuid.uuid4())
+            
+            # Truncate title if too long (66 bytes max in binary format)
+            b_title = title.encode('UTF-8')
+            if len(b_title) > 66:
+                b_title = b_title[:66]
+                title = b_title.decode('UTF-8', errors='ignore')
+
+            iid = self.insert(self.parent(current_node), self.index(current_node)+1, text=' \u266A ' + title, tags='sound')
             self.set(iid, 'type', '4')
             self.set(iid, 'soundpath', filepath)
             self.set(iid, 'add_time', str(int(time())))
-            self.set(iid, 'uuid', uuid)
+            self.set(iid, 'uuid', new_uuid)
+            self.set(iid, 'title', title)
         if len(filepaths)==1:
             self.focus(iid)
             self.selection_set(iid)
