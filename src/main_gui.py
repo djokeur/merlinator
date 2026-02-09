@@ -20,6 +20,9 @@ try:
 except ImportError as error:
     enable_audio = False
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+RES_DIR = os.path.join(os.path.dirname(SCRIPT_DIR), 'res')
+
 class MerlinGUI(GUIActions):
     
     def __init__(self):
@@ -229,7 +232,7 @@ class MerlinGUI(GUIActions):
                         self.thumbnails[item['uuid']] = ''
                         continue
                 with Image.open(imagepath) as image:
-                    image_small = image.resize((40, 40), Image.ANTIALIAS)
+                    image_small = image.resize((40, 40), Image.Resampling.LANCZOS)
                     self.thumbnails[item['uuid']] = PhotoImage(image_small)
             else:
                 self.thumbnails[item['uuid']] = ''
@@ -251,14 +254,14 @@ class MerlinGUI(GUIActions):
                         continue
                 with zfile.open(filename, 'r', pwd=info) as imagefile:
                     with Image.open(imagefile) as image:
-                        image_small = image.resize((40, 40), Image.ANTIALIAS)
+                        image_small = image.resize((40, 40), Image.Resampling.LANCZOS)
                         self.thumbnails[item['uuid']] = PhotoImage(image_small)
             else:
                 self.thumbnails[item['uuid']] = ''    
                 
     def load_image(self):
         filename = "merlinator_64px.ico"
-        with zipfile.ZipFile('../res/defaultPics.zip', 'r') as zfile:
+        with zipfile.ZipFile(os.path.join(RES_DIR, 'defaultPics.zip'), 'r') as zfile:
             zippath = zipfile.Path(zfile, at=filename)
             if zippath.exists():
                 with zfile.open(filename, 'r', pwd=info) as imagefile:
@@ -347,7 +350,7 @@ class MerlinGUI(GUIActions):
         
     def new_session(self):
         items = MerlinMainTree.defaultItems
-        with zipfile.ZipFile('../res/defaultPics.zip', 'r') as zfile:
+        with zipfile.ZipFile(os.path.join(RES_DIR, 'defaultPics.zip'), 'r') as zfile:
             self.load_thumbnails_from_zip(items, zfile)
         self.populate_trees(items, overwrite=True)
         self.buttonAddMenu['state'] = 'normal'
@@ -457,6 +460,13 @@ class MerlinGUI(GUIActions):
                             new_pos = 'end'
                     else:
                         dest = src
+                    
+                    if src == dest:
+                        t.update()
+                        moveitem.set("")
+                        self.src_widget = None
+                        return
+
                     if new_pos is None:
                         if t.set(dest, "type") in ['4', '36']: # destination is a file
                             if t.parent(dest)==t.parent(src) and t.index(dest)>=t.index(src):
@@ -509,11 +519,10 @@ class MerlinGUI(GUIActions):
                     self.main_tree.addToFavorite(src, new_pos)
                 self.src_widget.update()
                 self.sync_buttons_fav()
-        t.update()
+        if t:
+            t.update()
         moveitem.set("")
         self.src_widget = None
 
     
         
-
-

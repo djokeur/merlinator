@@ -14,6 +14,8 @@ from time import time
 from io_utils import *
 
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+RES_DIR = os.path.join(os.path.dirname(SCRIPT_DIR), 'res')
 
 class MerlinTree(Treeview):
 
@@ -107,11 +109,11 @@ class MerlinMainTree(MerlinTree):
     favItem = {'id': 2, 'parent_id': 1, 'order': 0, 'nb_children': 0,
                'fav_order': 0, 'type': 10, 'limit_time': 0, 'add_time': 0, 
                'uuid': 'cd6949db-7c5f-486a-aa2b-48a80a7950d5', 'title': 'Merlin_favorite', 
-               'imagepath': '../res/defaultPics.zip', 'soundpath': ''}
+               'imagepath': os.path.join(RES_DIR, 'defaultPics.zip'), 'soundpath': ''}
     recentItem = {'id': 3, 'parent_id': 1, 'order': 1, 'nb_children': 0, 
                   'fav_order': 0, 'type': 18, 'limit_time': 0, 'add_time': 0, 
                   'uuid': '8794f486-c461-4ace-a44b-85c359f84017', 'title': 'Merlin_discover', 
-                  'imagepath': '../res/defaultPics.zip', 'soundpath': ''}
+                  'imagepath': os.path.join(RES_DIR, 'defaultPics.zip'), 'soundpath': ''}
     defaultItems = [rootItem, favItem, recentItem]
     
     def __init__(self, parent, root=None):
@@ -135,7 +137,7 @@ class MerlinMainTree(MerlinTree):
         # self.column("add_time", width=20, minwidth=10)
         # self.column("uuid", width=100, minwidth=50)
         # self.column("title", width=100, minwidth=50)
-        self["displaycolumns"]=["Favori"]
+        self["displaycolumns"]=["Favori", "uuid"]
         
         # self.heading('#0',text='Nom', anchor=tk.W)
         # for key in MerlinMainTree.COL:
@@ -344,58 +346,30 @@ class MerlinMainTree(MerlinTree):
 
     def add_sound(self):
         current_node = self.selection()
-        playlist_dirname = os.path.dirname(self.rootGUI.playlistpath)
+        playlist_path = getattr(self.rootGUI, 'playlistpath', None)
+        playlist_dirname = os.path.dirname(playlist_path) if playlist_path else ''
         filepaths = filedialog.askopenfilename(initialdir=playlist_dirname, filetypes=[('mp3', '*.mp3')], multiple=True)
         if not filepaths:
             return
         for filepath in filepaths:
             dirname, basename = os.path.split(filepath)
-            # if dirname != playlist_dirname:
-                # answer = tk.messagebox.askyesnocancel("Copier Fichier?", "Copier le fichier dans le dossier de la playlist ?")
-                # if answer is None:
-                    # return
-                # elif answer:
-                    # new_filepath = playlist_dirname + basename
-                    # if os.path.exists(new_filepath):
-                        # answer = tk.messagebox.askokcancel("Fichier existant", "Le fichier existe déjà. L'écraser ?")
-                        # if not answer:
-                            # return
-                    # shutil.copyfile(filepath, new_filepath)
-                    # filepath = new_filepath
-                    # dirname, basename = os.path.split(filepath)        
-            uuid, ext = os.path.splitext(basename)
-            # check length
-            b = uuid.encode('UTF-8')
-            new_filepath = filepath
-            while len(b)>64:
-                b = b[:65]
-                valid = False
-                while not valid:
-                    b = b[:-1]
-                    try:
-                        new_root = b.decode('UTF-8')
-                        valid = uuid.startswith(new_root)
-                    except UnicodeError:
-                        pass
-                new_basename = newroot + ext
-                answer = tk.messagebox.askokcancel("Nom de fichier trop long", f"Le nom de fichier '{basename}' est trop long.\nLe copier sous un nouveau nom ?")
-                if not answer:
-                    return
-                new_filepath = tk.filedialog.asksaveasfilename(initialdir=dirname, initialfile=new_basename, filetypes=[('mp3', '*.mp3')], multiple=False)
-                if not new_filepath:
-                    return
-                new_dirname, new_basename = os.path.split(new_filepath)
-                new_uuid, ext = os.path.splitext(new_basename)
-                b = new_uuid.encode('UTF-8')
-            if new_filepath != filepath:
-                uuid = new_uuid
-                filepath = new_filepath                
-                shutil.copyfile(filepath, new_filepath)
-            iid = self.insert(self.parent(current_node), self.index(current_node)+1, text=' \u266A ' + uuid, tags='sound')
+            title, ext = os.path.splitext(basename)
+            
+            # Generate a compliant UUID
+            new_uuid = str(uuid.uuid4())
+            
+            # Truncate title if too long (66 bytes max in binary format)
+            b_title = title.encode('UTF-8')
+            if len(b_title) > 66:
+                b_title = b_title[:66]
+                title = b_title.decode('UTF-8', errors='ignore')
+
+            iid = self.insert(self.parent(current_node), self.index(current_node)+1, text=' \u266A ' + title, tags='sound')
             self.set(iid, 'type', '4')
             self.set(iid, 'soundpath', filepath)
             self.set(iid, 'add_time', str(int(time())))
-            self.set(iid, 'uuid', uuid)
+            self.set(iid, 'uuid', new_uuid)
+            self.set(iid, 'title', title)
         if len(filepaths)==1:
             self.focus(iid)
             self.selection_set(iid)
@@ -403,7 +377,8 @@ class MerlinMainTree(MerlinTree):
 
     def select_image(self):
         current_node = self.selection()
-        playlist_dirname = os.path.dirname(self.rootGUI.playlistpath)
+        playlist_path = getattr(self.rootGUI, 'playlistpath', None)
+        playlist_dirname = os.path.dirname(playlist_path) if playlist_path else ''
         if not current_node:
             return
         uuid = self.set(current_node, 'uuid')
@@ -414,90 +389,39 @@ class MerlinMainTree(MerlinTree):
         filepath = filedialog.askopenfilename(initialdir=playlist_dirname, initialfile=initfile, filetypes=[('images jpg', '*.jpg')])
         if not filepath:
             return
-        with open(filepath, 'rb') as stream:
-            if IsImageProgressive(stream):
-                tk.messagebox.showwarning(title="Problème de format", message=f"Le format de l'image est JPEG 'progressive'. Ce format n'est pas pris en charge par toutes les Merlin.")
-        dirname, basename = os.path.split(filepath)
-        root, ext = os.path.splitext(basename)
-        # check length
-        if self.tag_has('directory', current_node):
-            b = root.encode('UTF-8')
-            new_filepath = filepath
-            while len(b)>64:
-                b = b[:65]
-                valid = False
-                while not valid:
-                    b = b[:-1]
-                    try:
-                        new_root = b.decode('UTF-8')
-                        valid = root.startswith(new_root)
-                    except UnicodeError:
-                        pass
-                new_basename = newroot + ext
-                answer = tk.messagebox.askokcancel("Nom de fichier trop long", f"Le nom de fichier '{basename}' est trop long.\nLe copier sous un nouveau nom ?")
-                if not answer:
-                    return
-                new_filepath = tk.filedialog.asksaveasfilename(initialdir=dirname, initialfile=new_basename, filetypes=[('jpg', '*.jpg')], multiple=False)
-                if not new_filepath:
-                    return
-                new_dirname, new_basename = os.path.split(new_filepath)
-                new_root, ext = os.path.splitext(new_basename)
-                b = new_uuid.encode('UTF-8')
-            if new_filepath != filepath:
-                uuid = new_uuid
-                filepath = new_filepath                
-                shutil.copyfile(filepath, new_filepath)
-            self.set(current_node, 'uuid', uuid)
         
-        # if self.tag_has('directory', current_node):
-            # if dirname != playlist_dirname:
-                # answer = tk.messagebox.askyesnocancel("Copier Fichier?", "Copier le fichier dans le dossier de la playlist ?")
-                # if answer is None:
-                    # return
-                # elif answer:
-                    # new_filepath = os.path.join(playlist_dirname, basename)
-                    # if os.path.exists(new_filepath):
-                        # answer = tk.messagebox.askokcancel("Fichier existant", f"Le fichier {new_filepath} existe déjà. L'écraser ?")
-                        # if not answer:
-                            # return
-                    # with Image.open(filepath) as image:
-                        # image_thumbnail = image.resize((128,128), Image.ANTIALIAS)
-                        # image_thumbnail.save(new_filepath, "JPEG", mode='RGB')
-                    # filepath = new_filepath
-                    # dirname, basename = os.path.split(filepath)
-            # uuid, ext = os.path.splitext(basename)
-            # self.set(current_node, 'uuid', uuid)
-        # else:
-            # uuid = self.set(current_node, 'uuid')
-            # new_filepath = os.path.join(playlist_dirname, uuid + '.jpg')
-            # mismatch = False
-            # if dirname != playlist_dirname:
-                # mismatch = True
-                # answer = tk.messagebox.askyesnocancel("Copier Fichier?", "Copier le fichier image dans le dossier de la playlist ?")
-            # elif filepath != new_filepath:
-                # mismatch = True
-                # answer = tk.messagebox.askyesnocancel("Copier Fichier?", "Copier et renomer le fichier image ?")
-            # if mismatch:
-                # if answer is None:
-                    # return
-                # elif answer:
-                    # if os.path.exists(new_filepath):
-                        # answer = tk.messagebox.askokcancel("Fichier existant", "Le fichier existe déjà. L'écraser ?")
-                        # if not answer:
-                            # return
-                    # with Image.open(filepath) as image:
-                        # image_thumbnail = image.resize((128,128), Image.ANTIALIAS)
-                        # image_thumbnail.save(new_filepath, "JPEG", mode='RGB')
-                    # filepath = new_filepath
-                    # dirname, basename = os.path.split(filepath)
+        self.rootGUI.config(cursor="watch")
+        self.rootGUI.update()
+        
+        try:
+            try:
+                with open(filepath, 'rb') as stream:
+                    if IsImageProgressive(stream):
+                        tk.messagebox.showwarning(title="Problème de format", message=f"Le format de l'image est JPEG 'progressive'. Ce format n'est pas pris en charge par toutes les Merlin.")
+            except ValueError:
+                pass # Not a JPEG or invalid structure, let PIL handle it
                 
-        with Image.open(filepath) as image:
-            image_small = image.resize((40, 40), Image.ANTIALIAS)
-            self.rootGUI.thumbnails[uuid] = ImageTk.PhotoImage(image_small)
-        
-        self.item(current_node, image=self.rootGUI.thumbnails[uuid])
-        self.set(current_node, 'imagepath', filepath)
-        self.update()
+            final_path = filepath
+            with Image.open(filepath) as image:
+                image = image.convert('RGB') # Convert to RGB to handle PNGs/Transparency
+                image_small = image.resize((40, 40), Image.Resampling.LANCZOS)
+                self.rootGUI.thumbnails[uuid] = ImageTk.PhotoImage(image_small)
+                
+                # If we are editing a playlist on disk, auto-convert and copy the image
+                if playlist_dirname and os.path.exists(playlist_dirname):
+                    dest_path = os.path.join(playlist_dirname, uuid + '.jpg')
+                    # Resize to 128x128 (Merlin standard) and save non-progressive
+                    image_standard = image.resize((128, 128), Image.Resampling.LANCZOS)
+                    image_standard.save(dest_path, "JPEG", quality=90, progressive=False)
+                    final_path = dest_path
+            
+            self.item(current_node, image=self.rootGUI.thumbnails[uuid])
+            self.set(current_node, 'imagepath', final_path)
+        except Exception as e:
+            tk.messagebox.showerror("Erreur", f"Impossible de charger l'image :\n{e}")
+        finally:
+            self.rootGUI.config(cursor="")
+            self.update()
         
     
     

@@ -7,6 +7,6 @@
 from main_gui import MerlinGUI
 
 
-    
-root = MerlinGUI()
-root.mainloop()
+if __name__ == "__main__":
+    root = MerlinGUI()
+    root.mainloop()

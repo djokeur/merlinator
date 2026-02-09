@@ -12,13 +12,14 @@ import zipfile
 import os.path
 import json
 import struct
+from typing import List, Dict, Any, BinaryIO
 
 
 bytezero = b'\x00'
 info = b"ChouetteRadio"
 
 
-def read_merlin_playlist(stream):
+def read_merlin_playlist(stream: BinaryIO) -> List[Dict[str, Any]]:
 
     items = []
     while (b:=stream.read(2)):
@@ -84,7 +85,7 @@ def read_merlin_playlist(stream):
 
 
 
-def write_merlin_playlist(stream, items):
+def write_merlin_playlist(stream: BinaryIO, items: List[Dict[str, Any]]) -> None:
     
     for item in items:
 
@@ -136,7 +137,7 @@ def write_merlin_playlist(stream, items):
         stream.write(b)
         stream.write(bytezero*(66-length))
     
-def format_item(item):
+def format_item(item: Dict[str, Any]) -> Dict[str, Any]:
     for key in ("fav_order", "type", "limit_time", "add_time", "nb_children"):
         if type(item[key]) is not int:
             if item[key]:
@@ -147,7 +148,7 @@ def format_item(item):
        
     
 
-def export_merlin_to_zip(items, zfile):
+def export_merlin_to_zip(items: List[Dict[str, Any]], zfile: zipfile.ZipFile) -> List[str]:
     files_not_found = []        
     for item in items:
         imagepath = item['imagepath']
@@ -158,7 +159,7 @@ def export_merlin_to_zip(items, zfile):
                 if imagepath[-4:] == '.jpg':
                     if os.path.exists(imagepath):
                         with Image.open(imagepath) as image:
-                            image_icon = image.resize((128,128), Image.ANTIALIAS)
+                            image_icon = image.resize((128,128), Image.Resampling.LANCZOS)
                             with zfile.open(filename, "w") as fout:
                                 image_icon.save(fout, "JPEG", mode='RGB', optimize=False, progressive=False)
                     else:
@@ -194,12 +195,11 @@ def export_merlin_to_zip(items, zfile):
     return files_not_found
         
 
-def IsImageProgressive(stream):
-    #with open(filename, "rb") as stream:
+def IsImageProgressive(stream: BinaryIO) -> bool:
     while True:
         blockStart = struct.unpack('B', stream.read(1))[0]
         if blockStart != 0xff:
-            raise ValueError('Invalid char code ' + blockStart + ' - not a JPEG file: ' + filename)
+            raise ValueError(f'Invalid char code {blockStart} - not a JPEG file')
             return False
 
         blockType = struct.unpack('B', stream.read(1))[0]
