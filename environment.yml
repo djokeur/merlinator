@@ -1,0 +1,8 @@
+name: merlinator
+channels:
+  - conda-forge
+dependencies:
+  - pygame
+  - mutagen
+  - pillow
+prefix: C:\Users\Arnaud\.conda\envs\merlinator
