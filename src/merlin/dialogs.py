@@ -297,19 +297,29 @@ def check_conformity(
 def about(parent: QWidget) -> None:
     box = QMessageBox(parent)
     box.setWindowTitle("À propos de Merlinator")
-    box.setTextFormat(1)  # Qt.RichText
+    box.setTextFormat(Qt.RichText)
     box.setText(
         f"<h3 style='margin-bottom:2px'>Merlinator {__version__}</h3>"
         "<p style='margin-top:0'>Éditeur de playlist pour l'enceinte Merlin "
         "de La Chouette Radio (Bayard / Radio France).</p>"
+    )
+    box.setInformativeText(
+        "<p><b>Crédits</b><br>"
+        "• <b>Cyril Joder</b> (<i>djokeur</i>) — version d'origine, 2022 : "
+        "rétro-ingénierie du format <tt>playlist.bin</tt> et première interface.<br>"
+        "• <b>Semtex</b> — refonte 2.0 : interface PySide6, contrôle du format "
+        "des fichiers et corrections de conformité pour la carte micro-SD.</p>"
         "<p><b>Rappels utiles</b><br>"
         "• Les images doivent être des JPEG 128×128 non progressifs — Merlinator "
         "s'en charge à l'export.<br>"
-        "• Les sons doivent être des MP3.<br>"
-        "• Les noms de fichiers sont limités à 64 octets, les titres à 66.<br>"
+        "• Les sons doivent être des MP3 stéréo 128 kb/s, 44,1 kHz, sans "
+        "étiquette ID3 volumineuse.<br>"
+        "• Les fichiers sont nommés par identifiant, comme ceux d'origine ; les "
+        "titres sont limités à 66 octets.<br>"
         "• Sauvegardez le contenu d'origine de la carte micro-SD avant toute "
         "modification.</p>"
-        "<p style='color:gray'>Publié sous licence MIT.</p>"
+        "<p style='color:gray'>Refonte 2.0 menée avec l'assistance de Claude "
+        "(Anthropic).<br>Publié sous licence MIT.</p>"
     )
     box.exec()
 

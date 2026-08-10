@@ -1,4 +1,13 @@
-# Merlinator 2.0 — une seule dépendance.
-# Qt fournit l'interface, le décodage et l'encodage des images (QImage)
-# ainsi que la lecture audio (Qt Multimedia).
+# Merlinator 2.0 — une seule dépendance Python.
+#
+# Qt fournit l'interface, le décodage et l'encodage des images (QImage) ainsi
+# que la lecture audio (Qt Multimedia) : ni Pillow, ni pygame, ni mutagen.
+#
+#     python -m pip install -r requirements.txt
+#
+# Deux prérequis ne s'installent pas par pip :
+#   • Python 3.10 ou plus récent.
+#   • ffmpeg, facultatif, pour convertir les sons et vidéos ajoutés et
+#     ré-encoder à l'export ceux qui s'écartent du profil de l'enceinte.
+#     Voir la section « Installation » du README.
 PySide6>=6.5

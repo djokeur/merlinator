@@ -12,23 +12,70 @@ tout réexporter au format attendu par la Merlin.
 
 ## Installation
 
-Merlinator nécessite **Python 3.10 ou plus récent**, disponible librement pour
-Windows, macOS et Linux sur <https://python.org/downloads/>.
+### 1. Python 3.10 ou plus récent
 
-Une seule bibliothèque est à installer :
+Disponible librement pour Windows, macOS et Linux sur
+<https://python.org/downloads/>. Pour vérifier ce dont vous disposez :
 
 ```bash
-python -m pip install --upgrade PySide6
+python3 --version
 ```
 
-Qt fournit l'interface, le décodage des images et la lecture audio : ni Pillow,
-ni pygame, ni mutagen ne sont nécessaires.
+Sous Windows, la commande s'appelle `python` et non `python3` ; pensez à cocher
+« Add Python to PATH » pendant l'installation.
 
-**Optionnel — [ffmpeg](https://ffmpeg.org/download.html).** S'il est présent
-dans le `PATH`, Merlinator sait convertir en MP3 n'importe quel fichier son ou
-vidéo que vous ajoutez, et ré-encoder à l'export les sons qui s'écartent du
-format attendu. Sans lui, tout le reste fonctionne : seuls les MP3 peuvent être
-ajoutés, et les écarts sont signalés au lieu d'être corrigés.
+### 2. PySide6 — la seule dépendance Python
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+Qt fournit l'interface, le décodage et l'encodage des images (QImage) ainsi que
+la lecture audio (Qt Multimedia) : ni Pillow, ni pygame, ni mutagen ne sont
+nécessaires. L'analyse des MP3 et le format `playlist.bin` sont écrits en
+Python pur.
+
+Un environnement virtuel évite de mêler cette dépendance au reste du système :
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate        # Windows : .venv\Scripts\activate
+python -m pip install -r requirements.txt
+```
+
+### 3. ffmpeg — facultatif, mais recommandé
+
+[ffmpeg](https://ffmpeg.org/download.html) doit être accessible depuis le
+`PATH`. Merlinator s'en sert pour convertir en MP3 les sons et vidéos que vous
+ajoutez, et pour ré-encoder à l'export ceux qui s'écartent du profil de
+l'enceinte.
+
+| Système | Commande |
+|---|---|
+| macOS | `brew install ffmpeg` |
+| Debian / Ubuntu | `sudo apt install ffmpeg` |
+| Fedora | `sudo dnf install ffmpeg` |
+| Windows | `winget install Gyan.FFmpeg` |
+
+Sans ffmpeg, tout le reste fonctionne : seuls les MP3 peuvent être ajoutés, et
+les écarts de format sont signalés au lieu d'être corrigés. Les corrections qui
+ne touchent pas au son — noms de fichiers, accents des titres, étiquettes ID3
+trop lourdes, pochettes — s'appliquent de toute façon.
+
+Pour vérifier qu'il est bien vu :
+
+```bash
+ffmpeg -version
+```
+
+### Sous Linux
+
+La lecture audio de Qt Multimedia s'appuie sur GStreamer. Si l'aperçu sonore
+reste muet, installez les greffons de décodage :
+
+```bash
+sudo apt install libgstreamer1.0-0 gstreamer1.0-plugins-good gstreamer1.0-plugins-bad
+```
 
 ## Lancement
 
@@ -104,33 +151,60 @@ l'identifiant de l'élément : `<uuid>.mp3` et `<uuid>.jpg`. Pour qu'une image
 s'affiche sur l'enceinte, elle doit donc porter le même nom que le son
 correspondant, à l'extension près.
 
-- Noms de fichiers : **64 octets** maximum en UTF-8 (un octet par caractère
-  simple, deux par caractère accentué). Titres : **66 octets**.
+- Noms de fichiers : le champ de `playlist.bin` accepte **64 octets**, mais
+  l'enceinte cale bien avant — un nom de 67 caractères la fait *redémarrer*.
+  Merlinator nomme donc chaque son par un identifiant tiré au sort de 36
+  caractères, exactement comme les fichiers d'origine. Titres : **66 octets**.
 - Images : JPEG **128×128**. Le sous-format « progressive JPEG » n'est pas lu
   par toutes les révisions de l'enceinte.
-- Sons : MP3 **stéréo 128 kb/s**, 44,1 kHz d'après les fichiers d'origine.
+- Sons : MP3 **stéréo 128 kb/s**, 44,1 kHz d'après les fichiers d'origine, avec
+  une **étiquette ID3 légère**. Une pochette embarquée en pleine résolution
+  suffit à faire redémarrer l'enceinte ; les fichiers d'usine plafonnent à
+  33 ko d'étiquette.
+- Accents : les **titres** doivent porter leurs accents sous forme composée
+  (NFC), faute de quoi l'enceinte dessine un carré à la place. Les **noms de
+  fichiers**, à l'inverse, doivent les porter sous forme décomposée (NFD) —
+  c'est la seule que macOS conserve sur une partition FAT32, et la Merlin
+  compare les octets.
 
 Merlinator applique ces contraintes au lieu de les laisser à votre charge.
 
 **À l'ajout.** Tout fichier qui n'est pas un MP3 — son ou vidéo — est converti
 en MP3 128 kb/s stéréo 44,1 kHz avec ffmpeg, sans toucher à l'original ; le
 fichier produit est déposé dans un dossier de travail propre à l'application,
-que le menu d'aide permet d'ouvrir. Les titres sont bornés à 66 octets pendant
-la frappe, avec le compteur sous le champ, et les noms de fichiers dépassant
-64 octets sont raccourcis en évitant les doublons.
+que le menu d'aide permet d'ouvrir. Le son reçoit un identifiant tiré au sort,
+et son titre reprend le nom du fichier d'origine, borné à 66 octets pendant la
+frappe avec le compteur sous le champ.
+
+**À l'import.** Une carte gravée par une version antérieure porte des fichiers
+nommés d'après leur titre. Merlinator leur attribue un identifiant une bonne
+fois, tout en retenant l'ancien nom pour continuer de lire le fichier là où il
+se trouve. Il sait aussi retrouver un fichier dont les accents ne sont pas
+écrits dans la même forme que dans la playlist — le défaut le plus courant de
+ces cartes-là, et celui qui rend un morceau muet sans rien dire.
 
 **À l'export.** Chaque image et chaque son est analysé, puis un bilan
 récapitule ce qui s'écarte du profil de l'enceinte — format, dimensions, JPEG
-progressif, débit, nombre de canaux, fréquence d'échantillonnage, fichier
-introuvable — avant que quoi que ce soit ne soit écrit :
+progressif, débit, nombre de canaux, fréquence d'échantillonnage, étiquette
+trop lourde, nom de fichier hasardeux, titre mal accentué, fichier introuvable
+— avant que quoi que ce soit ne soit écrit :
 
 - Les **pochettes** sont systématiquement recadrées au carré, redimensionnées
   en 128×128 et réencodées en JPEG non progressif. Sans cela l'enceinte ne les
   afficherait pas.
+- Les **noms de fichiers** et les **accents des titres** sont remis dans la
+  forme attendue, chacun dans la sienne.
+- Les **étiquettes ID3** hors gabarit sont retirées. L'opération ne touche pas
+  au son et ne perd rien : l'enceinte affiche le `.jpg` posé à côté, jamais la
+  pochette embarquée.
 - Les **sons** non conformes sont ré-encodés en MP3 128 kb/s stéréo 44,1 kHz si
   ffmpeg est disponible ; sinon ils sont signalés et laissés tels quels. Un
   fichier déjà conforme n'est jamais recompressé. Vous pouvez aussi refuser la
   conversion audio depuis le bilan.
+
+Seul le ré-encodage audio est facultatif, parce qu'il dégrade un peu le son.
+Les autres corrections s'appliquent toujours : elles ne perdent rien, et
+l'enceinte ne saurait s'en passer.
 
 Les fichiers d'origine ne sont jamais modifiés : seule la copie écrite sur la
 carte micro-SD (ou dans l'archive) est mise au format. L'analyse audio est
@@ -147,6 +221,7 @@ src/
   merlin/
     playlist_io.py     format binaire playlist.bin (bibliothèque standard seule)
     mp3.py             caractéristiques d'un MP3 (bibliothèque standard seule)
+    names.py           noms de fichiers et accents (bibliothèque standard seule)
     model.py           types d'entrées, valeurs par défaut, normalisation
     media.py           images, vignettes, export d'archive
     conformity.py      contrôle du format des fichiers et ré-encodage audio
@@ -158,11 +233,19 @@ src/
     widgets.py         composants réutilisables
     dialogs.py         boîtes de dialogue
     window.py          fenêtre principale
+tests/
+  test_names.py        noms de fichiers, accents et étiquettes ID3
 ```
 
-`playlist_io.py` et `mp3.py` ne dépendent que de la bibliothèque standard : ils
-sont utilisables seuls, sans Qt, pour lire ou écrire une playlist par script ou
-inspecter un fichier audio.
+`playlist_io.py`, `mp3.py` et `names.py` ne dépendent que de la bibliothèque
+standard : ils sont utilisables seuls, sans Qt, pour lire ou écrire une
+playlist par script, inspecter un fichier audio ou vérifier un nom de fichier.
+
+Les tests ne demandent rien de plus que Python :
+
+```bash
+python3 -m unittest discover tests
+```
 
 Un mode de développement rend une playlist d'exemple dans une image, sans
 interaction :
@@ -170,6 +253,15 @@ interaction :
 ```bash
 python src/merlinator.py --screenshot apercu.png --theme dark
 ```
+
+## Crédits
+
+- **Cyril Joder** ([djokeur](https://github.com/djokeur)) — version d'origine,
+  2022 : rétro-ingénierie du format `playlist.bin` et première interface.
+- **Semtex** — refonte 2.0 : interface PySide6, contrôle du format des fichiers
+  et corrections de conformité pour la carte micro-SD.
+
+*Refonte 2.0 menée avec l'assistance de Claude (Anthropic).*
 
 ## Licence
 
