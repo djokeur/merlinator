@@ -200,15 +200,25 @@ class ConformityDialog(QDialog):
         note.setWordWrap(True)
         note.setTextFormat(Qt.RichText)
 
+        # Seul le ré-encodage des sons se décide ici : noms, étiquettes et
+        # pochettes sont corrigés dans tous les cas, l'enceinte ne saurait s'en
+        # passer. Sans son à ré-encoder, le choix n'a plus lieu d'être.
+        reencoding = bool(report.audio_fix)
         convert = ActionButton("Tout convertir puis exporter", "export", palette, "primary")
         convert.clicked.connect(lambda: self._choose("convert"))
-        plain = ActionButton("Ne pas ré-encoder les sons", "archive", palette)
+        plain = ActionButton(
+            "Ne pas ré-encoder les sons" if reencoding else "Exporter",
+            "archive",
+            palette,
+            "default" if reencoding else "primary",
+        )
         plain.clicked.connect(lambda: self._choose("as-is"))
         cancel = ActionButton("Annuler", "close", palette)
         cancel.clicked.connect(self.reject)
 
-        convert.setEnabled(bool(report.fixable))
-        convert.setDefault(True)
+        convert.setVisible(reencoding)
+        convert.setDefault(reencoding)
+        plain.setDefault(not reencoding)
 
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
@@ -228,6 +238,16 @@ class ConformityDialog(QDialog):
 
     def _note(self) -> str:
         pieces = []
+        if self.report.name_fix:
+            pieces.append(
+                "Les noms de fichiers signalés sont remis à la forme que la carte "
+                "impose, sans quoi l'enceinte ne les retrouverait pas."
+            )
+        if self.report.tag_fix:
+            pieces.append(
+                "Les étiquettes ID3 hors gabarit sont retirées — c'est ce qui fait "
+                "redémarrer l'enceinte. Le son n'est pas ré-encodé pour autant."
+            )
         if self.report.image_fix:
             pieces.append(
                 "Les images seront recadrées et réencodées en JPEG 128×128 non progressif."

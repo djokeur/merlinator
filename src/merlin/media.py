@@ -19,7 +19,7 @@ from typing import Callable
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPixmap
 
-from . import icons, model, playlist_io, theme
+from . import icons, model, names, playlist_io, theme
 
 #: Format exigé par l'enceinte pour les pochettes.
 COVER_SIZE = 128
@@ -29,6 +29,47 @@ COVER_QUALITY = 90
 # ---------------------------------------------------------------------------
 # Accès aux fichiers de la carte SD (dossier ou archive zip)
 # ---------------------------------------------------------------------------
+
+
+def source_name(item: dict, extension: str) -> str:
+    """Nom sous lequel le fichier est rangé *à la source*.
+
+    Après une remise en forme des identifiants (``names.repair``), l'entrée
+    porte déjà le nom qu'aura la copie exportée ; c'est ``source_uuid`` qui
+    désigne encore le fichier d'origine.
+    """
+    stem = item.get("source_uuid") or item.get("uuid", "")
+    return f"{stem}.{extension}"
+
+
+def _existing_path(path: str) -> Path | None:
+    """Chemin réellement présent sur le disque, accents mis à part.
+
+    Une carte gravée par une version antérieure peut porter ses accents dans
+    une autre forme Unicode que sa playlist : le nom s'affiche à l'identique
+    mais ne s'ouvre pas. Plutôt que de déclarer le fichier introuvable, on
+    essaie les écritures équivalentes.
+    """
+    candidate = Path(path)
+    if candidate.exists():
+        return candidate
+    # Les variantes portent sur l'identifiant seul : c'est lui qui change de
+    # forme, l'extension reste « .mp3 » ou « .jpg ». Découper évite aussi de
+    # laisser filer un espace tapi juste avant le point.
+    for variant in names.variants(candidate.stem)[1:]:
+        alternative = candidate.with_name(variant + candidate.suffix)
+        if alternative.exists():
+            return alternative
+    return None
+
+
+def _zip_member(zfile: zipfile.ZipFile, member: str) -> str | None:
+    stem, _, extension = member.rpartition(".")
+    for variant in names.variants(stem or member):
+        candidate = f"{variant}.{extension}" if stem else variant
+        if playlist_io.zip_has(zfile, candidate):
+            return candidate
+    return None
 
 
 def read_asset(path: str, member: str) -> bytes | None:
@@ -43,22 +84,22 @@ def read_asset(path: str, member: str) -> bytes | None:
     try:
         if path.lower().endswith(".zip"):
             with zipfile.ZipFile(path, "r") as zfile:
-                if not playlist_io.zip_has(zfile, member):
-                    return None
-                return playlist_io.read_zip_member(zfile, member)
-        if os.path.exists(path):
-            return Path(path).read_bytes()
+                found = _zip_member(zfile, member)
+                return None if found is None else playlist_io.read_zip_member(zfile, found)
+        existing = _existing_path(path)
+        if existing is not None:
+            return existing.read_bytes()
     except (OSError, zipfile.BadZipFile, RuntimeError):
         return None
     return None
 
 
 def image_bytes(item: dict) -> bytes | None:
-    return read_asset(item.get("imagepath", ""), f"{item.get('uuid', '')}.jpg")
+    return read_asset(item.get("imagepath", ""), source_name(item, "jpg"))
 
 
 def sound_bytes(item: dict) -> bytes | None:
-    return read_asset(item.get("soundpath", ""), f"{item.get('uuid', '')}.mp3")
+    return read_asset(item.get("soundpath", ""), source_name(item, "mp3"))
 
 
 def sound_probe(item: dict, head_bytes: int = 192 * 1024) -> tuple[bytes, int] | None:
@@ -73,9 +114,12 @@ def sound_probe(item: dict, head_bytes: int = 192 * 1024) -> tuple[bytes, int] |
     if path.lower().endswith(".zip"):
         data = sound_bytes(item)
         return (data, len(data)) if data is not None else None
+    existing = _existing_path(path)
+    if existing is None:
+        return None
     try:
-        size = os.path.getsize(path)
-        with open(path, "rb") as stream:
+        size = existing.stat().st_size
+        with open(existing, "rb") as stream:
             return stream.read(head_bytes), size
     except OSError:
         return None
@@ -87,7 +131,7 @@ def sound_file(item: dict, temp_dir: Path) -> Path | None:
     if not path:
         return None
     if not path.lower().endswith(".zip"):
-        return Path(path) if os.path.exists(path) else None
+        return _existing_path(path)
     data = sound_bytes(item)
     if data is None:
         return None
@@ -105,10 +149,10 @@ def asset_exists(item: dict, extension: str) -> bool:
     if path.lower().endswith(".zip"):
         try:
             with zipfile.ZipFile(path, "r") as zfile:
-                return playlist_io.zip_has(zfile, f"{item.get('uuid', '')}.{extension}")
+                return _zip_member(zfile, source_name(item, extension)) is not None
         except (OSError, zipfile.BadZipFile):
             return False
-    return os.path.exists(path)
+    return _existing_path(path) is not None
 
 
 # ---------------------------------------------------------------------------

@@ -32,7 +32,18 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from . import conformity, dialogs, icons, media, model, playlist_io, plural, theme, tree
+from . import (
+    conformity,
+    dialogs,
+    icons,
+    media,
+    model,
+    names,
+    playlist_io,
+    plural,
+    theme,
+    tree,
+)
 from .inspector import Inspector
 from .widgets import ActionButton, EmptyState, IconButton, SectionTitle
 
@@ -506,13 +517,19 @@ class MainWindow(QMainWindow):
     def _plan_conversion(self, items: list[dict]):
         """Analyse les fichiers, montre le bilan, et renvoie le filtre audio.
 
+        Les identifiants sont d'abord remis à la forme que la carte leur
+        imposera de toute façon : c'est à ce prix que ``playlist.bin`` et les
+        fichiers exportés se désignent l'un l'autre. ``items`` est la liste
+        fraîchement construite pour l'export, jamais le modèle affiché.
+
         Renvoie ``False`` si l'utilisateur renonce à l'export.
         """
-        report = conformity.analyse(items)
+        renamed = names.repair(items, model.MAX_UUID_BYTES)
+        report = conformity.analyse(items, renamed)
         choice = dialogs.check_conformity(self, report, self.palette_)
         if choice is None:
             return False
-        return conformity.sound_filter(report) if choice == "convert" else None
+        return conformity.sound_filter(report, reencode=choice == "convert")
 
     def _with_progress(self, title: str, work):
         """Exécute une tâche d'export en montrant sa progression."""
@@ -746,19 +763,21 @@ class MainWindow(QMainWindow):
         else:
             parent, index = None, -1
 
-        taken = {tree.item_of(i).get("uuid", "") for i in self.tree.iter_items()}
+        taken = {
+            names.for_card(tree.item_of(i).get("uuid", ""), model.MAX_UUID_BYTES)
+            for i in self.tree.iter_items()
+        }
         renamed: list[str] = []
         last = None
         for source, playable in resolved:
             stem = source.stem
-            uuid = playlist_io.truncate_utf8(stem, model.MAX_UUID_BYTES)
+            uuid = names.for_card(stem, model.MAX_UUID_BYTES)
             if uuid != stem:
-                renamed.append(source.name)
-            base = uuid
+                renamed.append(f"{stem} → {uuid}")
             counter = 2
             while uuid in taken:
                 suffix = f"-{counter}"
-                uuid = playlist_io.truncate_utf8(base, model.MAX_UUID_BYTES - len(suffix)) + suffix
+                uuid = names.for_card(stem, model.MAX_UUID_BYTES - len(suffix)) + suffix
                 counter += 1
             taken.add(uuid)
 
@@ -777,13 +796,16 @@ class MainWindow(QMainWindow):
         if renamed:
             dialogs.inform(
                 self,
-                "Noms de fichiers raccourcis",
+                "Noms de fichiers adaptés",
                 f"{plural(len(renamed), 'nom')} de fichier "
-                f"{'dépassait' if len(renamed) == 1 else 'dépassaient'} "
-                f"{model.MAX_UUID_BYTES} octets.",
-                "Merlinator les a raccourcis pour la carte SD. Le son reste "
+                f"{'ne convenait pas' if len(renamed) == 1 else 'ne convenaient pas'} "
+                "à la carte SD.",
+                "Un nom doit tenir en "
+                f"{model.MAX_UUID_BYTES} octets, éviter les caractères interdits par "
+                "FAT32 et porter ses accents sous la forme que la carte impose — "
+                "faute de quoi l'enceinte ne retrouve pas le fichier. Le son reste "
                 "lu depuis son emplacement d'origine ; c'est la copie exportée "
-                "qui portera le nom raccourci.\n\n" + "\n".join(renamed),
+                "qui portera le nom adapté.\n\n" + "\n".join(renamed),
             )
 
     def _to_mp3(self, sources: list[Path]) -> list[tuple[Path, Path]]:

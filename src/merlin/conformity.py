@@ -21,12 +21,23 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import media, model, mp3, playlist_io
+from . import media, model, mp3, names, playlist_io
 
 #: Profil de référence, relevé sur les fichiers d'origine de l'enceinte.
 REFERENCE_BITRATE = 128  # kb/s
 REFERENCE_SAMPLE_RATE = 44100  # Hz
 REFERENCE_CHANNELS = 2  # stéréo
+
+#: Taille maximale tolérée pour l'étiquette ID3v2 d'un son.
+#:
+#: Une étiquette trop grosse ne rend pas le son inaudible : elle fait
+#: *redémarrer l'enceinte*. Le firmware saute l'étiquette dans un tampon de
+#: taille fixe, et déborde au-delà. Les sons d'origine de la Merlin plafonnent
+#: à 33 ko (une pochette JPEG 400×400) ; un fichier récupéré ailleurs, avec sa
+#: pochette d'origine en pleine résolution, atteint facilement dix fois plus et
+#: provoque le redémarrage. On se cale au-dessus du maximum constaté d'usine,
+#: assez bas pour arrêter les pochettes non redimensionnées.
+MAX_TAG_BYTES = 48 * 1024
 
 #: Niveaux de constat, du plus grave au plus anodin.
 MISSING = "manquant"
@@ -70,15 +81,18 @@ def needs_conversion(source: Path) -> bool:
 class Finding:
     title: str  # titre de l'élément dans la playlist
     filename: str  # nom du fichier tel qu'il sera écrit
-    kind: str  # "son" ou "image"
+    kind: str  # "son", "image" ou "nom"
     level: str
     detail: str
     fixable: bool  # Merlinator sait y remédier au moment de l'export
+    remedy: str = ""  # remède, quand « converti » ne le décrit pas bien
 
     @property
     def action(self) -> str:
         if self.level == MISSING:
             return "absent de l'export"
+        if self.remedy:
+            return self.remedy
         return "converti à l'export" if self.fixable else "exporté tel quel"
 
 
@@ -87,6 +101,8 @@ class Report:
     findings: list[Finding] = field(default_factory=list)
     audio_fix: set[str] = field(default_factory=set)  # uuid des sons à ré-encoder
     image_fix: set[str] = field(default_factory=set)  # uuid des images à reconvertir
+    tag_fix: set[str] = field(default_factory=set)  # uuid des sons à alléger de leur étiquette
+    name_fix: int = 0  # nombre d'identifiants à remettre à la forme de la carte
     sounds: int = 0
     images: int = 0
 
@@ -114,7 +130,7 @@ class Report:
             return text + " — tout est conforme."
         details = []
         if self.fixable:
-            details.append(f"{len(self.fixable)} à convertir")
+            details.append(f"{len(self.fixable)} à corriger automatiquement")
         if self.blocking:
             details.append(f"{len(self.blocking)} à corriger vous-même")
         if self.missing:
@@ -292,11 +308,30 @@ def audio_deviations(info: mp3.Mp3Info) -> list[str]:
     return problems
 
 
-def analyse(items: list[dict]) -> Report:
-    """Passe en revue toutes les images et tous les sons de la playlist."""
+def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Report:
+    """Passe en revue toutes les images et tous les sons de la playlist.
+
+    ``renamed`` reprend les identifiants que ``names.repair`` vient de remettre
+    à la forme de la carte : ils figurent au rapport, puisque l'export ne
+    portera plus le nom que l'utilisateur connaît.
+    """
     report = Report()
     seen: set[str] = set()
     can_convert_audio = audio_conversion_available()
+
+    for title, before, after in renamed:
+        report.name_fix += 1
+        report.findings.append(
+            Finding(
+                title,
+                before,
+                "nom",
+                DEVIATION,
+                ", ".join(names.hazards(before, model.MAX_UUID_BYTES)),
+                True,
+                remedy=f"renommé en « {after} »",
+            )
+        )
 
     for item in items:
         uuid = item.get("uuid", "")
@@ -305,6 +340,7 @@ def analyse(items: list[dict]) -> Report:
         seen.add(uuid)
         title = item.get("title") or "(sans titre)"
 
+        _check_name(report, title, uuid)
         if item.get("soundpath"):
             report.sounds += 1
             _check_sound(report, item, title, uuid, can_convert_audio)
@@ -313,6 +349,25 @@ def analyse(items: list[dict]) -> Report:
             _check_image(report, item, title, uuid)
 
     return report
+
+
+def _check_name(report: Report, title: str, uuid: str) -> None:
+    """Le nom de fichier survivra-t-il au passage sur la carte ?"""
+    problems = names.hazards(uuid, model.MAX_UUID_BYTES)
+    if not problems:
+        return
+    report.name_fix += 1
+    report.findings.append(
+        Finding(
+            title,
+            uuid,
+            "nom",
+            DEVIATION,
+            ", ".join(problems),
+            True,
+            remedy=f"renommé en « {names.for_card(uuid, model.MAX_UUID_BYTES)} »",
+        )
+    )
 
 
 def _check_sound(report: Report, item: dict, title: str, uuid: str, can_convert: bool) -> None:
@@ -325,6 +380,8 @@ def _check_sound(report: Report, item: dict, title: str, uuid: str, can_convert:
         return
 
     head, size = probe
+    _check_tag(report, head, title, filename, uuid)
+
     info = mp3.read_info(head, size)
     if info is None:
         report.findings.append(
@@ -357,6 +414,26 @@ def _check_sound(report: Report, item: dict, title: str, uuid: str, can_convert:
         )
         if can_convert:
             report.audio_fix.add(uuid)
+
+
+def _check_tag(report: Report, head: bytes, title: str, filename: str, uuid: str) -> None:
+    """Une étiquette ID3 démesurée fait redémarrer l'enceinte : voir ``MAX_TAG_BYTES``."""
+    size = mp3.tag_size(head)
+    if size <= MAX_TAG_BYTES:
+        return
+    report.tag_fix.add(uuid)
+    report.findings.append(
+        Finding(
+            title,
+            filename,
+            "son",
+            DEVIATION,
+            f"étiquette ID3 de {size // 1024} ko — au-delà de "
+            f"{MAX_TAG_BYTES // 1024} ko, l'enceinte redémarre",
+            True,
+            remedy="étiquette retirée à l'export",
+        )
+    )
 
 
 def _check_image(report: Report, item: dict, title: str, uuid: str) -> None:
@@ -393,14 +470,23 @@ def _check_image(report: Report, item: dict, title: str, uuid: str) -> None:
     report.image_fix.add(uuid)
 
 
-def sound_filter(report: Report):
-    """Fabrique la fonction de conversion à passer aux fonctions d'export."""
+def sound_filter(report: Report, reencode: bool = True):
+    """Fabrique la fonction de conversion à passer aux fonctions d'export.
+
+    ``reencode`` commande le seul traitement facultatif : repasser le son dans
+    ffmpeg, qui le dégrade un peu et prend du temps. Retirer une étiquette ID3
+    hors gabarit, en revanche, s'applique toujours — l'opération ne touche pas
+    au son, et l'enceinte redémarrerait sans elle.
+    """
 
     def convert(item: dict, data: bytes) -> bytes:
-        if item.get("uuid", "") in report.audio_fix:
+        uuid = item.get("uuid", "")
+        if reencode and uuid in report.audio_fix:
             converted = transcode(data)
             if converted is not None:
-                return converted
+                return converted  # ffmpeg a déjà écarté l'étiquette
+        if uuid in report.tag_fix:
+            return mp3.strip_tag(data)
         return data
 
     return convert
@@ -417,3 +503,27 @@ def describe_sound(item: dict) -> str:
     if info is None:
         return "format audio non reconnu"
     return f"{info.describe()} · {mp3.format_duration(info.duration)}"
+
+
+def sound_deviations(item: dict) -> list[str]:
+    """Tous les écarts d'un son : profil audio et étiquette ID3.
+
+    L'inspecteur s'en sert pour dire, avant l'export, ce qui sera corrigé.
+    """
+    probe = media.sound_probe(item)
+    if probe is None:
+        return ["fichier introuvable"]
+
+    head, size = probe
+    problems = []
+    tag = mp3.tag_size(head)
+    if tag > MAX_TAG_BYTES:
+        problems.append(
+            f"étiquette ID3 de {tag // 1024} ko — au-delà de "
+            f"{MAX_TAG_BYTES // 1024} ko, l'enceinte redémarre"
+        )
+
+    info = mp3.read_info(head, size)
+    if info is None:
+        return problems + ["ce n'est pas un MP3 exploitable"]
+    return problems + audio_deviations(info)

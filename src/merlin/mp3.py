@@ -64,6 +64,27 @@ def _id3_offset(data: bytes) -> int:
     return 10 + size
 
 
+def tag_size(data: bytes) -> int:
+    """Taille, en octets, de l'étiquette ID3v2 en tête de fichier (0 s'il n'y en a pas).
+
+    C'est tout ce que la Merlin doit sauter avant d'atteindre le son. Une
+    étiquette démesurée — une pochette en pleine résolution, typiquement — la
+    fait redémarrer : voir ``conformity.MAX_TAG_BYTES``.
+    """
+    return _id3_offset(data)
+
+
+def strip_tag(data: bytes) -> bytes:
+    """Retire l'étiquette ID3v2 de tête, sans toucher au son.
+
+    Aucun ré-encodage : on se contente de rendre le fichier à partir de sa
+    première trame. La pochette embarquée disparaît, ce qui ne coûte rien —
+    l'enceinte affiche le ``.jpg`` posé à côté, jamais celle du MP3.
+    """
+    offset = _id3_offset(data)
+    return data[offset:] if offset else data
+
+
 def _parse_header(data: bytes, offset: int) -> tuple[Mp3Info, int] | None:
     """Décode une en-tête de trame ; renvoie (infos, longueur de la trame)."""
     if offset + 4 > len(data):

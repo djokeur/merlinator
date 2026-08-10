@@ -234,15 +234,7 @@ class Inspector(QWidget):
             self.player.set_source(None, "Un menu n'a pas de son")
 
     def _audio_deviations(self, item: dict) -> list[str]:
-        probe = media.sound_probe(item)
-        if probe is None:
-            return ["fichier introuvable"]
-        from . import mp3
-
-        info = mp3.read_info(*probe)
-        if info is None:
-            return ["ce n'est pas un MP3 exploitable"]
-        return conformity.audio_deviations(info)
+        return conformity.sound_deviations(item)
 
     def refresh_cover(self) -> None:
         if self._item is not None:

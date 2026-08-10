@@ -33,6 +33,8 @@ import struct
 import zipfile
 from typing import BinaryIO, Iterable
 
+from . import names
+
 #: Mot de passe des archives fournies par La Chouette Radio.
 ARCHIVE_PASSWORD = b"ChouetteRadio"
 
@@ -172,10 +174,7 @@ def utf8_length(value: str) -> int:
 
 def truncate_utf8(value: str, max_bytes: int) -> str:
     """Tronque ``value`` sans jamais couper un caractère en deux."""
-    raw = value.encode("UTF-8")
-    if len(raw) <= max_bytes:
-        return value
-    return raw[:max_bytes].decode("UTF-8", errors="ignore")
+    return names.truncate(value, max_bytes)
 
 
 # ---------------------------------------------------------------------------
