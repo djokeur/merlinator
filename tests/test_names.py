@@ -45,6 +45,18 @@ class ForCard(unittest.TestCase):
         self.assertLessEqual(len(result.encode("UTF-8")), names.MAX_BYTES)
         self.assertEqual(result, unicodedata.normalize("NFD", result))
 
+    def test_filename_fits_what_the_speaker_opens(self):
+        """Un nom de 67 caractères fait redémarrer la Merlin : on reste en deçà."""
+        title = "Vanessa Paradis & -M- La seine (Extrait du film Un monstre à Paris)"
+        filename = names.for_card(title) + ".mp3"
+        self.assertLessEqual(len(filename), names.MAX_FILENAME_CHARS)
+        self.assertLessEqual(len(filename.encode("UTF-8")), names.MAX_FILENAME_BYTES)
+
+    def test_accents_count_as_characters_not_bytes(self):
+        """En NFD chaque accent est un caractère de plus, que le tampon compte."""
+        result = names.for_card("é" * 60)
+        self.assertLessEqual(len(result), names.MAX_CHARS)
+
     def test_truncation_never_splits_a_character(self):
         for size in range(1, 40):
             with self.subTest(size=size):
@@ -71,11 +83,15 @@ class Hazards(unittest.TestCase):
         problems = names.hazards(unicodedata.normalize("NFC", "béton"))
         self.assertTrue(any("accents composés" in p for p in problems))
 
-    def test_oversize_is_measured_after_normalisation(self):
-        """64 octets en composé peuvent en faire 70 une fois décomposés."""
-        name = unicodedata.normalize("NFC", "é" * 32)  # 64 octets en NFC, 96 en NFD
-        self.assertEqual(len(name.encode("UTF-8")), 64)
-        self.assertTrue(any("octets une fois normalisé" in p for p in names.hazards(name)))
+    def test_oversize_is_reported(self):
+        name = "z" * (names.MAX_CHARS + 5)
+        self.assertTrue(any("caractères" in p and "redémarre" in p for p in names.hazards(name)))
+
+    def test_a_long_name_is_measured_after_normalisation(self):
+        """En composé le nom paraît court ; décomposé il déborde."""
+        name = unicodedata.normalize("NFC", "é" * (names.MAX_CHARS - 2))
+        self.assertLessEqual(len(name), names.MAX_CHARS)
+        self.assertTrue(any("redémarre" in p for p in names.hazards(name)))
 
 
 class Variants(unittest.TestCase):

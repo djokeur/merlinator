@@ -38,7 +38,30 @@ CANONICAL_FORM = "NFD"
 
 #: Taille du champ ``uuid`` de playlist.bin. ``playlist_io.UUID_FIELD_SIZE``
 #: fait foi ; la valeur est répétée ici pour garder le module sans dépendance.
-MAX_BYTES = 64
+FIELD_BYTES = 64
+
+#: Longueur de « .mp3 » et « .jpg », que la Merlin colle derrière l'identifiant.
+EXTENSION_LENGTH = 4
+
+#: Longueur maximale du *nom de fichier complet*, extension comprise.
+#:
+#: Le champ de playlist.bin en accepte 64 octets, mais la Merlin cale bien
+#: avant : un nom de 67 caractères la fait redémarrer, et sa pochette ne
+#: s'affiche pas davantage — preuve que le fichier n'est même pas ouvert, le
+#: JPEG étant par ailleurs irréprochable. Le firmware assemble sans doute le
+#: chemin dans un tampon de taille fixe, à la manière d'un FatFs compilé avec
+#: un ``FF_MAX_LFN`` étroit.
+#:
+#: On se cale donc sur le plus long nom dont on ait la preuve qu'il passe :
+#: 57 caractères et 59 octets. Les sons d'usine, eux, tiennent en 40
+#: caractères (un UUID de 36 plus l'extension). Abaisser ces deux valeurs est
+#: sans risque si un doute subsiste.
+MAX_FILENAME_CHARS = 57
+MAX_FILENAME_BYTES = 59
+
+#: Ce qu'il reste pour l'identifiant lui-même.
+MAX_CHARS = MAX_FILENAME_CHARS - EXTENSION_LENGTH
+MAX_BYTES = min(FIELD_BYTES, MAX_FILENAME_BYTES - EXTENSION_LENGTH)
 
 #: Caractères qu'une partition FAT32 refuse dans un nom de fichier.
 ILLEGAL_CHARACTERS = '"*/:<>?\\|'
@@ -55,7 +78,7 @@ def truncate(value: str, max_bytes: int = MAX_BYTES) -> str:
     return raw[:max_bytes].decode("UTF-8", errors="ignore")
 
 
-def for_card(name: str, max_bytes: int = MAX_BYTES) -> str:
+def for_card(name: str, max_bytes: int = MAX_BYTES, max_chars: int = MAX_CHARS) -> str:
     """Forme canonique de ``name`` : celle qui sera écrite sur la carte.
 
     Normalise les accents, remplace les caractères interdits, retire les
@@ -70,18 +93,21 @@ def for_card(name: str, max_bytes: int = MAX_BYTES) -> str:
         REPLACEMENT if character in ILLEGAL_CHARACTERS or ord(character) < 0x20 else character
         for character in name
     )
-    cleaned = unicodedata.normalize(CANONICAL_FORM, cleaned)
-    cleaned = truncate(cleaned.strip(" "), max_bytes)
+    cleaned = unicodedata.normalize(CANONICAL_FORM, cleaned).strip(" ")
+    # Deux plafonds à respecter : le nombre de caractères, que le firmware
+    # compte pour dimensionner son tampon, et le nombre d'octets, que le champ
+    # de playlist.bin ne peut pas dépasser.
+    cleaned = truncate(cleaned[:max_chars], max_bytes)
     # La troncature peut redéposer un espace en fin de nom.
     return cleaned.rstrip(" ")
 
 
-def is_canonical(name: str, max_bytes: int = MAX_BYTES) -> bool:
+def is_canonical(name: str, max_bytes: int = MAX_BYTES, max_chars: int = MAX_CHARS) -> bool:
     """``True`` si ``name`` traversera la carte sans être réécrit."""
-    return not name or name == for_card(name, max_bytes)
+    return not name or name == for_card(name, max_bytes, max_chars)
 
 
-def hazards(name: str, max_bytes: int = MAX_BYTES) -> list[str]:
+def hazards(name: str, max_bytes: int = MAX_BYTES, max_chars: int = MAX_CHARS) -> list[str]:
     """Ce qui, dans ``name``, empêcherait la Merlin de retrouver le fichier.
 
     Renvoie des constats en clair, prêts à figurer dans le rapport d'export.
@@ -99,12 +125,17 @@ def hazards(name: str, max_bytes: int = MAX_BYTES) -> list[str]:
         side = "au début" if name != name.lstrip(" ") else "à la fin"
         problems.append(f"espace {side} du nom, que la carte peut raboter")
 
-    if unicodedata.normalize(CANONICAL_FORM, name) != name:
+    normalised = unicodedata.normalize(CANONICAL_FORM, name)
+    if normalised != name:
         problems.append("accents composés, que la carte réécrit en forme décomposée")
 
-    normalised = unicodedata.normalize(CANONICAL_FORM, name)
-    length = len(normalised.encode("UTF-8"))
-    if length > max_bytes:
+    if len(normalised) > max_chars:
+        problems.append(
+            f"nom de fichier de {len(normalised) + EXTENSION_LENGTH} caractères — "
+            f"au-delà de {MAX_FILENAME_CHARS}, la Merlin ne l'ouvre pas et redémarre"
+        )
+    elif len(normalised.encode("UTF-8")) > max_bytes:
+        length = len(normalised.encode("UTF-8"))
         problems.append(f"{length} octets une fois normalisé, au lieu de {max_bytes} au maximum")
 
     return problems
@@ -141,7 +172,9 @@ def variants(name: str) -> tuple[str, ...]:
     return tuple(ordered)
 
 
-def repair(items: list[dict], max_bytes: int = MAX_BYTES) -> list[tuple[str, str, str]]:
+def repair(
+    items: list[dict], max_bytes: int = MAX_BYTES, max_chars: int = MAX_CHARS
+) -> list[tuple[str, str, str]]:
     """Met les identifiants d'une liste d'entrées à la forme de la carte.
 
     Modifie ``items`` sur place — on lui passe la liste fraîchement construite
@@ -156,19 +189,25 @@ def repair(items: list[dict], max_bytes: int = MAX_BYTES) -> list[tuple[str, str
     jamais se réduire au même fichier, sous peine d'en perdre un.
     """
     changes: list[tuple[str, str, str]] = []
-    taken = {item.get("uuid", "") for item in items if is_canonical(item.get("uuid", ""), max_bytes)}
+    taken = {
+        item.get("uuid", "")
+        for item in items
+        if is_canonical(item.get("uuid", ""), max_bytes, max_chars)
+    }
 
     for item in items:
         original = item.get("uuid", "")
-        if not original or is_canonical(original, max_bytes):
+        if not original or is_canonical(original, max_bytes, max_chars):
             continue
 
-        candidate = for_card(original, max_bytes)
+        candidate = for_card(original, max_bytes, max_chars)
         if candidate in taken:
             counter = 2
             while True:
                 suffix = f"-{counter}"
-                candidate = for_card(original, max_bytes - len(suffix)) + suffix
+                candidate = (
+                    for_card(original, max_bytes - len(suffix), max_chars - len(suffix)) + suffix
+                )
                 if candidate not in taken:
                     break
                 counter += 1

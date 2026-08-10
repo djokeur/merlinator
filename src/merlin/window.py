@@ -514,17 +514,11 @@ class MainWindow(QMainWindow):
     # Export
     # ------------------------------------------------------------------
 
-    def _plan_conversion(self, items: list[dict]):
+    def _plan_conversion(self, items: list[dict], renamed: list[tuple[str, str, str]]):
         """Analyse les fichiers, montre le bilan, et renvoie le filtre audio.
-
-        Les identifiants sont d'abord remis à la forme que la carte leur
-        imposera de toute façon : c'est à ce prix que ``playlist.bin`` et les
-        fichiers exportés se désignent l'un l'autre. ``items`` est la liste
-        fraîchement construite pour l'export, jamais le modèle affiché.
 
         Renvoie ``False`` si l'utilisateur renonce à l'export.
         """
-        renamed = names.repair(items, model.MAX_UUID_BYTES)
         report = conformity.analyse(items, renamed)
         choice = dialogs.check_conformity(self, report, self.palette_)
         if choice is None:
@@ -552,19 +546,28 @@ class MainWindow(QMainWindow):
         finally:
             dialog.close()
 
-    def _collect_items(self) -> list[dict] | None:
+    def _collect_items(self) -> tuple[list[dict], list[tuple[str, str, str]]] | None:
+        """Liste plate prête pour l'export, et les identifiants qu'il a fallu corriger.
+
+        La remise en forme des noms se fait ici, avant la moindre écriture :
+        ``playlist.bin`` part parfois en premier, et il doit désigner très
+        exactement les fichiers qui seront copiés ensuite. La liste est
+        fraîchement construite — le modèle affiché n'est jamais modifié.
+        """
         try:
-            return self.tree.to_item_list(self.specials, self.favorites.keys())
+            items = self.tree.to_item_list(self.specials, self.favorites.keys())
         except playlist_io.PlaylistFormatError as error:
             dialogs.warn(self, "Export impossible", "Un élément dépasse les limites du format.", str(error))
             return None
+        return items, names.repair(items)
 
     def export_playlist(self) -> None:
         if not self.has_content():
             return
-        items = self._collect_items()
-        if items is None:
+        collected = self._collect_items()
+        if collected is None:
             return
+        items, renamed = collected
         suggestion = str((self.playlist_dir or Path.home()) / "playlist.bin")
         path, _ = QFileDialog.getSaveFileName(self, "Exporter la playlist", suggestion, PLAYLIST_FILTER)
         if not path:
@@ -578,7 +581,7 @@ class MainWindow(QMainWindow):
 
         missing: list[str] = []
         if self._ask_copy_assets():
-            audio_filter = self._plan_conversion(items)
+            audio_filter = self._plan_conversion(items, renamed)
             if audio_filter is not False:
                 folder = Path(path).parent
                 try:
@@ -616,14 +619,15 @@ class MainWindow(QMainWindow):
     def export_archive(self) -> None:
         if not self.has_content():
             return
-        items = self._collect_items()
-        if items is None:
+        collected = self._collect_items()
+        if collected is None:
             return
+        items, renamed = collected
         suggestion = str((self.playlist_dir or Path.home()) / "merlin.zip")
         path, _ = QFileDialog.getSaveFileName(self, "Exporter une archive", suggestion, ARCHIVE_FILTER)
         if not path:
             return
-        audio_filter = self._plan_conversion(items)
+        audio_filter = self._plan_conversion(items, renamed)
         if audio_filter is False:
             return
         try:
@@ -764,20 +768,25 @@ class MainWindow(QMainWindow):
             parent, index = None, -1
 
         taken = {
-            names.for_card(tree.item_of(i).get("uuid", ""), model.MAX_UUID_BYTES)
+            names.for_card(tree.item_of(i).get("uuid", ""))
             for i in self.tree.iter_items()
         }
         renamed: list[str] = []
         last = None
         for source, playable in resolved:
             stem = source.stem
-            uuid = names.for_card(stem, model.MAX_UUID_BYTES)
+            uuid = names.for_card(stem)
             if uuid != stem:
                 renamed.append(f"{stem} → {uuid}")
             counter = 2
             while uuid in taken:
                 suffix = f"-{counter}"
-                uuid = names.for_card(stem, model.MAX_UUID_BYTES - len(suffix)) + suffix
+                uuid = (
+                    names.for_card(
+                        stem, names.MAX_BYTES - len(suffix), names.MAX_CHARS - len(suffix)
+                    )
+                    + suffix
+                )
                 counter += 1
             taken.add(uuid)
 
@@ -800,10 +809,11 @@ class MainWindow(QMainWindow):
                 f"{plural(len(renamed), 'nom')} de fichier "
                 f"{'ne convenait pas' if len(renamed) == 1 else 'ne convenaient pas'} "
                 "à la carte SD.",
-                "Un nom doit tenir en "
-                f"{model.MAX_UUID_BYTES} octets, éviter les caractères interdits par "
-                "FAT32 et porter ses accents sous la forme que la carte impose — "
-                "faute de quoi l'enceinte ne retrouve pas le fichier. Le son reste "
+                f"Un nom doit tenir en {names.MAX_FILENAME_CHARS} caractères une fois "
+                "l'extension ajoutée, éviter les caractères interdits par FAT32 et "
+                "porter ses accents sous la forme que la carte impose — faute de quoi "
+                "l'enceinte ne retrouve pas le fichier, quand elle ne redémarre pas. "
+                "Le son reste "
                 "lu depuis son emplacement d'origine ; c'est la copie exportée "
                 "qui portera le nom adapté.\n\n" + "\n".join(renamed),
             )

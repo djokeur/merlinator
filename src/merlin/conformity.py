@@ -327,7 +327,7 @@ def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Repo
                 before,
                 "nom",
                 DEVIATION,
-                ", ".join(names.hazards(before, model.MAX_UUID_BYTES)),
+                ", ".join(names.hazards(before)),
                 True,
                 remedy=f"renommé en « {after} »",
             )
@@ -353,7 +353,7 @@ def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Repo
 
 def _check_name(report: Report, title: str, uuid: str) -> None:
     """Le nom de fichier survivra-t-il au passage sur la carte ?"""
-    problems = names.hazards(uuid, model.MAX_UUID_BYTES)
+    problems = names.hazards(uuid)
     if not problems:
         return
     report.name_fix += 1
@@ -365,7 +365,7 @@ def _check_name(report: Report, title: str, uuid: str) -> None:
             DEVIATION,
             ", ".join(problems),
             True,
-            remedy=f"renommé en « {names.for_card(uuid, model.MAX_UUID_BYTES)} »",
+            remedy=f"renommé en « {names.for_card(uuid)} »",
         )
     )
 
