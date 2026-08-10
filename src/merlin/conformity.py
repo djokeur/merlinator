@@ -81,7 +81,7 @@ def needs_conversion(source: Path) -> bool:
 class Finding:
     title: str  # titre de l'élément dans la playlist
     filename: str  # nom du fichier tel qu'il sera écrit
-    kind: str  # "son", "image" ou "nom"
+    kind: str  # "son", "image", "nom" ou "titre"
     level: str
     detail: str
     fixable: bool  # Merlinator sait y remédier au moment de l'export
@@ -103,6 +103,7 @@ class Report:
     image_fix: set[str] = field(default_factory=set)  # uuid des images à reconvertir
     tag_fix: set[str] = field(default_factory=set)  # uuid des sons à alléger de leur étiquette
     name_fix: int = 0  # nombre d'identifiants à remettre à la forme de la carte
+    title_fix: int = 0  # nombre de titres dont les accents sont à recomposer
     sounds: int = 0
     images: int = 0
 
@@ -308,18 +309,18 @@ def audio_deviations(info: mp3.Mp3Info) -> list[str]:
     return problems
 
 
-def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Report:
+def analyse(items: list[dict], repairs: names.Repairs | None = None) -> Report:
     """Passe en revue toutes les images et tous les sons de la playlist.
 
-    ``renamed`` reprend les identifiants que ``names.repair`` vient de remettre
-    à la forme de la carte : ils figurent au rapport, puisque l'export ne
-    portera plus le nom que l'utilisateur connaît.
+    ``repairs`` reprend ce que ``names.repair_all`` vient de corriger : cela
+    figure au rapport, puisque l'export ne portera plus tout à fait ce que
+    l'utilisateur a sous les yeux.
     """
     report = Report()
     seen: set[str] = set()
     can_convert_audio = audio_conversion_available()
 
-    for title, before, after in renamed:
+    for title, before, after in repairs.renamed if repairs else ():
         report.name_fix += 1
         report.findings.append(
             Finding(
@@ -333,6 +334,20 @@ def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Repo
             )
         )
 
+    for before, after in repairs.retitled if repairs else ():
+        report.title_fix += 1
+        report.findings.append(
+            Finding(
+                after,
+                before,
+                "titre",
+                DEVIATION,
+                "accents décomposés — la Merlin affiche un carré à la place",
+                True,
+                remedy="accents recomposés à l'export",
+            )
+        )
+
     for item in items:
         uuid = item.get("uuid", "")
         if not uuid or uuid in seen:
@@ -340,6 +355,7 @@ def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Repo
         seen.add(uuid)
         title = item.get("title") or "(sans titre)"
 
+        _check_title(report, title, uuid)
         _check_name(report, title, uuid)
         if item.get("soundpath"):
             report.sounds += 1
@@ -349,6 +365,24 @@ def analyse(items: list[dict], renamed: list[tuple[str, str, str]] = ()) -> Repo
             _check_image(report, item, title, uuid)
 
     return report
+
+
+def _check_title(report: Report, title: str, uuid: str) -> None:
+    """Le titre s'affichera-t-il, ou l'enceinte dessinera-t-elle un carré ?"""
+    if names.title_is_drawable(title):
+        return
+    report.title_fix += 1
+    report.findings.append(
+        Finding(
+            title,
+            title,
+            "titre",
+            DEVIATION,
+            "accents décomposés — la Merlin affiche un carré à la place",
+            True,
+            remedy="accents recomposés à l'export",
+        )
+    )
 
 
 def _check_name(report: Report, title: str, uuid: str) -> None:

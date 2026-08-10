@@ -139,6 +139,65 @@ class Identifiers(unittest.TestCase):
         self.assertEqual(names.adopt_identifiers(items), [])
 
 
+class Titles(unittest.TestCase):
+    """Les titres vont dans le sens inverse des noms de fichiers : la police de
+    l'enceinte a les caractères précomposés, pas les accents combinants."""
+
+    def test_a_title_is_recomposed(self):
+        decomposed = unicodedata.normalize("NFD", "Même les Montres")
+        self.assertEqual(names.for_display(decomposed), "Même les Montres")
+        self.assertEqual(names.for_display(decomposed), unicodedata.normalize("NFC", decomposed))
+
+    def test_titles_and_filenames_disagree_on_purpose(self):
+        raw = "Même"
+        self.assertNotEqual(names.for_display(raw), names.for_card(raw))
+
+    def test_a_decomposed_title_is_flagged(self):
+        self.assertFalse(names.title_is_drawable(unicodedata.normalize("NFD", "bébé")))
+
+    def test_a_composed_title_passes(self):
+        self.assertTrue(names.title_is_drawable("bébé"))
+        self.assertTrue(names.title_is_drawable("sans accent"))
+        self.assertTrue(names.title_is_drawable(""))
+
+    def test_repair_titles_reports_what_changed(self):
+        items = [
+            {"title": unicodedata.normalize("NFD", "La sorcière")},
+            {"title": "Baby Shark"},
+        ]
+        changes = names.repair_titles(items)
+
+        self.assertEqual(len(changes), 1)
+        self.assertEqual(items[0]["title"], "La sorcière")
+        self.assertEqual(items[1]["title"], "Baby Shark")
+
+    def test_recomposing_never_overflows_the_field(self):
+        """La recomposition ne fait que raccourcir : aucun débordement possible."""
+        for raw in ("Même les Montres se Brossent les Dents", "àéîõü", "bébé"):
+            with self.subTest(raw=raw):
+                decomposed = unicodedata.normalize("NFD", raw)
+                composed = names.for_display(decomposed)
+                self.assertLessEqual(
+                    len(composed.encode("UTF-8")), len(decomposed.encode("UTF-8"))
+                )
+
+    def test_repair_all_handles_both_directions(self):
+        items = [{
+            "uuid": unicodedata.normalize("NFC", "La sorcière Grabouilla"),
+            "title": unicodedata.normalize("NFD", "La sorcière Grabouilla"),
+        }]
+        repairs = names.repair_all(items)
+
+        self.assertTrue(repairs)
+        self.assertEqual(len(repairs.renamed), 1)
+        self.assertEqual(len(repairs.retitled), 1)
+        self.assertEqual(items[0]["uuid"], unicodedata.normalize("NFD", items[0]["uuid"]))
+        self.assertEqual(items[0]["title"], unicodedata.normalize("NFC", items[0]["title"]))
+
+    def test_repair_all_is_falsy_when_nothing_moved(self):
+        self.assertFalse(names.repair_all([{"uuid": "Baby Shark", "title": "Baby Shark"}]))
+
+
 class Variants(unittest.TestCase):
     def test_finds_the_other_normalisation(self):
         composed = unicodedata.normalize("NFC", "âne")

@@ -413,6 +413,7 @@ class MainWindow(QMainWindow):
         # Les chemins des fichiers sont déjà en place : on peut renommer sans
         # perdre de vue où lire le son et l'image d'origine.
         adopted = names.adopt_identifiers(items)
+        names.repair_titles(items)
 
         if mode == "replace":
             self.tree.clear_all()
@@ -535,12 +536,12 @@ class MainWindow(QMainWindow):
     # Export
     # ------------------------------------------------------------------
 
-    def _plan_conversion(self, items: list[dict], renamed: list[tuple[str, str, str]]):
+    def _plan_conversion(self, items: list[dict], repairs: names.Repairs):
         """Analyse les fichiers, montre le bilan, et renvoie le filtre audio.
 
         Renvoie ``False`` si l'utilisateur renonce à l'export.
         """
-        report = conformity.analyse(items, renamed)
+        report = conformity.analyse(items, repairs)
         choice = dialogs.check_conformity(self, report, self.palette_)
         if choice is None:
             return False
@@ -567,10 +568,10 @@ class MainWindow(QMainWindow):
         finally:
             dialog.close()
 
-    def _collect_items(self) -> tuple[list[dict], list[tuple[str, str, str]]] | None:
+    def _collect_items(self) -> tuple[list[dict], names.Repairs] | None:
         """Liste plate prête pour l'export, et les identifiants qu'il a fallu corriger.
 
-        La remise en forme des noms se fait ici, avant la moindre écriture :
+        La remise en forme se fait ici, avant la moindre écriture :
         ``playlist.bin`` part parfois en premier, et il doit désigner très
         exactement les fichiers qui seront copiés ensuite. La liste est
         fraîchement construite — le modèle affiché n'est jamais modifié.
@@ -580,7 +581,7 @@ class MainWindow(QMainWindow):
         except playlist_io.PlaylistFormatError as error:
             dialogs.warn(self, "Export impossible", "Un élément dépasse les limites du format.", str(error))
             return None
-        return items, names.repair(items)
+        return items, names.repair_all(items)
 
     def export_playlist(self) -> None:
         if not self.has_content():
@@ -588,7 +589,7 @@ class MainWindow(QMainWindow):
         collected = self._collect_items()
         if collected is None:
             return
-        items, renamed = collected
+        items, repairs = collected
         suggestion = str((self.playlist_dir or Path.home()) / "playlist.bin")
         path, _ = QFileDialog.getSaveFileName(self, "Exporter la playlist", suggestion, PLAYLIST_FILTER)
         if not path:
@@ -602,7 +603,7 @@ class MainWindow(QMainWindow):
 
         missing: list[str] = []
         if self._ask_copy_assets():
-            audio_filter = self._plan_conversion(items, renamed)
+            audio_filter = self._plan_conversion(items, repairs)
             if audio_filter is not False:
                 folder = Path(path).parent
                 try:
@@ -643,12 +644,12 @@ class MainWindow(QMainWindow):
         collected = self._collect_items()
         if collected is None:
             return
-        items, renamed = collected
+        items, repairs = collected
         suggestion = str((self.playlist_dir or Path.home()) / "merlin.zip")
         path, _ = QFileDialog.getSaveFileName(self, "Exporter une archive", suggestion, ARCHIVE_FILTER)
         if not path:
             return
-        audio_filter = self._plan_conversion(items, renamed)
+        audio_filter = self._plan_conversion(items, repairs)
         if audio_filter is False:
             return
         try:
@@ -791,8 +792,11 @@ class MainWindow(QMainWindow):
         last = None
         for source, playable in resolved:
             # Le nom du fichier sur la carte est tiré au sort ; c'est le titre,
-            # lui, qui reprend celui du fichier d'origine.
-            title = playlist_io.truncate_utf8(source.stem, model.MAX_TITLE_BYTES)
+            # lui, qui reprend celui du fichier d'origine. macOS rend un nom de
+            # fichier accents décomposés : on les recompose pour l'affichage.
+            title = playlist_io.truncate_utf8(
+                names.for_display(source.stem), model.MAX_TITLE_BYTES
+            )
             data = model.new_sound(title, str(playable))
             last = self.tree.add_item(data, parent, index)
             if index >= 0:

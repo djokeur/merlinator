@@ -48,9 +48,20 @@ from __future__ import annotations
 import re
 import unicodedata
 import uuid as uuid_module
+from typing import NamedTuple
 
-#: Forme de normalisation Unicode retenue pour la carte. Voir l'entête.
+#: Forme de normalisation Unicode retenue pour les *noms de fichiers*. Voir
+#: l'entête : c'est celle que la carte impose.
 CANONICAL_FORM = "NFD"
+
+#: Forme retenue pour les *titres*, et c'est l'inverse.
+#:
+#: Un titre n'est pas ouvert par le système de fichiers, il est dessiné par la
+#: police de l'enceinte. Or celle-ci a des glyphes précomposés — « ê » d'un
+#: seul tenant — et aucun pour les accents combinants : un titre décomposé
+#: s'affiche « e » suivi d'un carré. Les 33 titres accentués d'origine sont
+#: tous en NFC, et s'affichent correctement ; c'est la référence.
+DISPLAY_FORM = "NFC"
 
 #: Taille du champ ``uuid`` de playlist.bin. ``playlist_io.UUID_FIELD_SIZE``
 #: fait foi ; la valeur est répétée ici pour garder le module sans dépendance.
@@ -207,6 +218,55 @@ def variants(name: str) -> tuple[str, ...]:
             seen.add(candidate)
             ordered.append(candidate)
     return tuple(ordered)
+
+
+def for_display(title: str) -> str:
+    """Titre tel que la Merlin saura le dessiner : accents recomposés."""
+    return unicodedata.normalize(DISPLAY_FORM, title) if title else title
+
+
+def title_is_drawable(title: str) -> bool:
+    """``False`` si l'enceinte afficherait un carré à la place d'un accent."""
+    return not title or title == for_display(title)
+
+
+def repair_titles(items: list[dict]) -> list[tuple[str, str]]:
+    """Recompose les accents des titres. Renvoie les couples ``(avant, après)``.
+
+    La recomposition ne fait que raccourcir : aucun titre ne peut déborder du
+    champ de playlist.bin qui l'accueillait déjà.
+    """
+    changes: list[tuple[str, str]] = []
+    for item in items:
+        original = item.get("title", "")
+        if title_is_drawable(original):
+            continue
+        item["title"] = for_display(original)
+        changes.append((original, item["title"]))
+    return changes
+
+
+class Repairs(NamedTuple):
+    """Ce qu'il a fallu corriger avant d'écrire sur la carte."""
+
+    renamed: list[tuple[str, str, str]]  # (titre, ancien nom, nouveau nom)
+    retitled: list[tuple[str, str]]  # (ancien titre, nouveau titre)
+
+    def __bool__(self) -> bool:
+        return bool(self.renamed or self.retitled)
+
+
+def repair_all(items: list[dict], max_bytes: int = MAX_BYTES, max_chars: int = MAX_CHARS) -> Repairs:
+    """Remet noms de fichiers *et* titres dans la forme qu'attend l'enceinte.
+
+    Les deux vont dans des sens opposés — décomposé pour les noms, recomposé
+    pour les titres — d'où l'intérêt de les corriger d'un même geste, au même
+    endroit, plutôt que de laisser le choix à chaque appelant.
+    """
+    return Repairs(
+        renamed=repair(items, max_bytes, max_chars),
+        retitled=repair_titles(items),
+    )
 
 
 def adopt_identifiers(items: list[dict]) -> list[tuple[str, str, str]]:

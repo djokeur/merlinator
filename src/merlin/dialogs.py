@@ -238,6 +238,11 @@ class ConformityDialog(QDialog):
 
     def _note(self) -> str:
         pieces = []
+        if self.report.title_fix:
+            pieces.append(
+                "Les accents des titres signalés sont recomposés : décomposés, "
+                "l'enceinte dessine un carré à la place."
+            )
         if self.report.name_fix:
             pieces.append(
                 "Les noms de fichiers signalés sont remis à la forme que la carte "
