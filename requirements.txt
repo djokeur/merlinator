@@ -1,0 +1,4 @@
+# Merlinator 2.0 — une seule dépendance.
+# Qt fournit l'interface, le décodage et l'encodage des images (QImage)
+# ainsi que la lecture audio (Qt Multimedia).
+PySide6>=6.5
