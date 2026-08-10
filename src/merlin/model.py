@@ -135,7 +135,9 @@ def new_menu(title: str = "Nouveau menu") -> dict:
     }
 
 
-def new_sound(file_uuid: str, title: str, soundpath: str) -> dict:
+def new_sound(title: str, soundpath: str) -> dict:
+    """Nouveau son. L'identifiant est tiré au sort, comme pour un menu —
+    voir ``names.new_identifier`` pour la raison."""
     return {
         "id": 0,
         "parent_id": 0,
@@ -145,7 +147,7 @@ def new_sound(file_uuid: str, title: str, soundpath: str) -> dict:
         "type": KIND_SOUND,
         "limit_time": 0,
         "add_time": int(time()),
-        "uuid": file_uuid,
+        "uuid": str(uuid_module.uuid4()),
         "title": title,
         "imagepath": "",
         "soundpath": soundpath,

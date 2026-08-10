@@ -52,6 +52,16 @@ class ForCard(unittest.TestCase):
         self.assertLessEqual(len(filename), names.MAX_FILENAME_CHARS)
         self.assertLessEqual(len(filename.encode("UTF-8")), names.MAX_FILENAME_BYTES)
 
+    def test_a_fresh_identifier_is_always_canonical(self):
+        """Le plafond doit laisser passer ce que new_identifier produit."""
+        for _ in range(50):
+            identifier = names.new_identifier()
+            self.assertTrue(names.is_identifier(identifier))
+            self.assertTrue(names.is_canonical(identifier))
+            self.assertLessEqual(
+                len(identifier) + names.EXTENSION_LENGTH, names.MAX_FILENAME_CHARS
+            )
+
     def test_accents_count_as_characters_not_bytes(self):
         """En NFD chaque accent est un caractère de plus, que le tampon compte."""
         result = names.for_card("é" * 60)
@@ -92,6 +102,41 @@ class Hazards(unittest.TestCase):
         name = unicodedata.normalize("NFC", "é" * (names.MAX_CHARS - 2))
         self.assertLessEqual(len(name), names.MAX_CHARS)
         self.assertTrue(any("redémarre" in p for p in names.hazards(name)))
+
+
+class Identifiers(unittest.TestCase):
+    def test_fresh_identifiers_differ(self):
+        self.assertEqual(len({names.new_identifier() for _ in range(200)}), 200)
+
+    def test_a_title_is_not_an_identifier(self):
+        for raw in ("Renaud - Laisse béton", "", "La Seine", "AC-DC"):
+            with self.subTest(raw=raw):
+                self.assertFalse(names.is_identifier(raw))
+
+    def test_adopt_replaces_titles_and_keeps_the_source(self):
+        items = [
+            {"uuid": "Renaud - Laisse béton", "title": "Laisse béton"},
+            {"uuid": "a2f7094d-764d-41d5-bded-6296a7bce806", "title": "D'usine"},
+        ]
+        changes = names.adopt_identifiers(items)
+
+        self.assertEqual(len(changes), 1)
+        self.assertTrue(names.is_identifier(items[0]["uuid"]))
+        self.assertEqual(items[0]["source_uuid"], "Renaud - Laisse béton")
+        self.assertEqual(items[1]["uuid"], "a2f7094d-764d-41d5-bded-6296a7bce806")
+        self.assertNotIn("source_uuid", items[1])
+
+    def test_adopt_is_idempotent(self):
+        """Un second import ne doit pas relancer un nouveau renommage."""
+        items = [{"uuid": "La Seine", "title": "La Seine"}]
+        names.adopt_identifiers(items)
+        assigned = items[0]["uuid"]
+        self.assertEqual(names.adopt_identifiers(items), [])
+        self.assertEqual(items[0]["uuid"], assigned)
+
+    def test_adopt_leaves_the_root_alone(self):
+        items = [{"uuid": "", "title": "Root"}]
+        self.assertEqual(names.adopt_identifiers(items), [])
 
 
 class Variants(unittest.TestCase):

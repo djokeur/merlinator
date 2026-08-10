@@ -410,6 +410,10 @@ class MainWindow(QMainWindow):
             dialogs.warn(self, "Import impossible", "Ce fichier n'a pas pu être lu.", str(error))
             return
 
+        # Les chemins des fichiers sont déjà en place : on peut renommer sans
+        # perdre de vue où lire le son et l'image d'origine.
+        adopted = names.adopt_identifiers(items)
+
         if mode == "replace":
             self.tree.clear_all()
             self.favorites.clear()
@@ -426,6 +430,23 @@ class MainWindow(QMainWindow):
         self._show_editor()
         self.session_label.setText(f"Importé depuis {Path(path).name}")
         self.on_selection_changed()
+
+        if adopted:
+            dialogs.inform(
+                self,
+                "Noms de fichiers modernisés",
+                f"{plural(len(adopted), 'son')} {'était nommé' if len(adopted) == 1 else 'étaient nommés'} "
+                "d'après son titre sur la carte.",
+                "Un titre apporte ses accents, sa ponctuation et sa longueur — autant "
+                "d'occasions pour la Merlin de ne plus retrouver le fichier, voire de "
+                "redémarrer. Merlinator leur donne désormais un identifiant tiré au "
+                "sort, comme les sons d'origine de l'enceinte. Les titres affichés ne "
+                "changent pas.\n\n"
+                "Au prochain export, les fichiers seront écrits sous ces nouveaux "
+                "noms ; les anciens resteront sur la carte tant que vous ne les aurez "
+                "pas effacés.\n\n"
+                + "\n".join(f"{title} — {before}" for title, before, _ in adopted),
+            )
 
     def _read_playlist_file(self, path: Path) -> list[dict]:
         if path.suffix.lower() == ".zip":
@@ -767,31 +788,12 @@ class MainWindow(QMainWindow):
         else:
             parent, index = None, -1
 
-        taken = {
-            names.for_card(tree.item_of(i).get("uuid", ""))
-            for i in self.tree.iter_items()
-        }
-        renamed: list[str] = []
         last = None
         for source, playable in resolved:
-            stem = source.stem
-            uuid = names.for_card(stem)
-            if uuid != stem:
-                renamed.append(f"{stem} → {uuid}")
-            counter = 2
-            while uuid in taken:
-                suffix = f"-{counter}"
-                uuid = (
-                    names.for_card(
-                        stem, names.MAX_BYTES - len(suffix), names.MAX_CHARS - len(suffix)
-                    )
-                    + suffix
-                )
-                counter += 1
-            taken.add(uuid)
-
-            title = playlist_io.truncate_utf8(stem, model.MAX_TITLE_BYTES)
-            data = model.new_sound(uuid, title, str(playable))
+            # Le nom du fichier sur la carte est tiré au sort ; c'est le titre,
+            # lui, qui reprend celui du fichier d'origine.
+            title = playlist_io.truncate_utf8(source.stem, model.MAX_TITLE_BYTES)
+            data = model.new_sound(title, str(playable))
             last = self.tree.add_item(data, parent, index)
             if index >= 0:
                 index += 1
@@ -801,22 +803,6 @@ class MainWindow(QMainWindow):
             self.tree.setCurrentItem(last)
             self.tree.scrollToItem(last)
         self.mark_dirty()
-
-        if renamed:
-            dialogs.inform(
-                self,
-                "Noms de fichiers adaptés",
-                f"{plural(len(renamed), 'nom')} de fichier "
-                f"{'ne convenait pas' if len(renamed) == 1 else 'ne convenaient pas'} "
-                "à la carte SD.",
-                f"Un nom doit tenir en {names.MAX_FILENAME_CHARS} caractères une fois "
-                "l'extension ajoutée, éviter les caractères interdits par FAT32 et "
-                "porter ses accents sous la forme que la carte impose — faute de quoi "
-                "l'enceinte ne retrouve pas le fichier, quand elle ne redémarre pas. "
-                "Le son reste "
-                "lu depuis son emplacement d'origine ; c'est la copie exportée "
-                "qui portera le nom adapté.\n\n" + "\n".join(renamed),
-            )
 
     def _to_mp3(self, sources: list[Path]) -> list[tuple[Path, Path]]:
         """Ramène une sélection de fichiers à des MP3 lisibles par la Merlin.

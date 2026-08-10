@@ -9,7 +9,18 @@
 La Merlin ouvre chaque son en collant « .mp3 » derrière le champ ``uuid`` de
 ``playlist.bin``. Le nom rangé dans la playlist doit donc correspondre *octet
 pour octet* à celui que porte le fichier sur la carte, sans quoi le morceau
-reste muet. Trois pièges rompent cette correspondance :
+reste muet — quand l'enceinte ne redémarre pas.
+
+D'où la règle que suit Merlinator : **le nom d'un fichier n'est pas son titre**.
+Chaque son reçoit un identifiant tiré au sort (``new_identifier``), trente-six
+caractères ASCII, exactement comme les fichiers d'origine de l'enceinte. Le
+titre affiché vit dans un champ à part, où sa ponctuation et sa longueur ne
+gênent personne. C'est la seule façon d'échapper d'un coup aux pièges décrits
+ci-dessous.
+
+Le reste du module les traite quand même : une carte gravée par une version
+antérieure porte des noms tirés des titres, et il faut savoir les relire, les
+signaler et les remettre d'aplomb. Quatre pièges rompent la correspondance :
 
 * **Les accents.** « â » s'écrit soit d'un seul caractère (forme composée,
   NFC), soit d'un « a » suivi d'un accent combinant (forme décomposée, NFD).
@@ -25,13 +36,18 @@ reste muet. Trois pièges rompent cette correspondance :
 * **Les espaces en bordure.** Les pilotes FAT les rabotent volontiers ; le nom
   survivant ne ressemble alors plus à celui de la playlist.
 
+* **La longueur.** Passé une soixantaine de caractères, la Merlin n'ouvre plus
+  le fichier et redémarre. Voir ``MAX_FILENAME_CHARS``.
+
 Ce module est une feuille : il ne dépend que de la bibliothèque standard, pour
 que ``playlist_io`` comme ``media`` puissent s'appuyer dessus.
 """
 
 from __future__ import annotations
 
+import re
 import unicodedata
+import uuid as uuid_module
 
 #: Forme de normalisation Unicode retenue pour la carte. Voir l'entête.
 CANONICAL_FORM = "NFD"
@@ -52,12 +68,12 @@ EXTENSION_LENGTH = 4
 #: chemin dans un tampon de taille fixe, à la manière d'un FatFs compilé avec
 #: un ``FF_MAX_LFN`` étroit.
 #:
-#: On se cale donc sur le plus long nom dont on ait la preuve qu'il passe :
-#: 57 caractères et 59 octets. Les sons d'usine, eux, tiennent en 40
-#: caractères (un UUID de 36 plus l'extension). Abaisser ces deux valeurs est
-#: sans risque si un doute subsiste.
-MAX_FILENAME_CHARS = 57
-MAX_FILENAME_BYTES = 59
+#: La limite exacte n'a pas été mesurée. On se cale donc sur le terrain connu :
+#: les sons d'usine tiennent en 40 caractères — un identifiant de 36 plus
+#: l'extension — et c'est aussi ce que produit ``new_identifier``. Quatre
+#: caractères de marge suffisent ; rien ici n'a besoin de noms plus longs.
+MAX_FILENAME_CHARS = 44
+MAX_FILENAME_BYTES = 46
 
 #: Ce qu'il reste pour l'identifiant lui-même.
 MAX_CHARS = MAX_FILENAME_CHARS - EXTENSION_LENGTH
@@ -68,6 +84,27 @@ ILLEGAL_CHARACTERS = '"*/:<>?\\|'
 
 #: Ce qui les remplace : discret, et légal partout.
 REPLACEMENT = "-"
+
+
+#: Un identifiant d'usine : cinq groupes hexadécimaux, 36 caractères en tout.
+_IDENTIFIER = re.compile(
+    r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+)
+
+
+def new_identifier() -> str:
+    """Identifiant neuf, à la façon des fichiers d'origine de l'enceinte.
+
+    Trente-six caractères ASCII : ni accent à normaliser, ni caractère que
+    FAT32 refuse, ni longueur qui déborde le tampon du firmware. Le titre
+    affiché par la Merlin est stocké à part et reste ce que l'utilisateur veut.
+    """
+    return str(uuid_module.uuid4())
+
+
+def is_identifier(name: str) -> bool:
+    """``True`` si ``name`` est déjà un identifiant de cette forme."""
+    return bool(_IDENTIFIER.match(name))
 
 
 def truncate(value: str, max_bytes: int = MAX_BYTES) -> str:
@@ -170,6 +207,30 @@ def variants(name: str) -> tuple[str, ...]:
             seen.add(candidate)
             ordered.append(candidate)
     return tuple(ordered)
+
+
+def adopt_identifiers(items: list[dict]) -> list[tuple[str, str, str]]:
+    """Donne un identifiant d'usine aux entrées qui portent encore un titre.
+
+    Les premières versions de Merlinator nommaient les fichiers d'après le
+    titre du morceau. C'était lisible, mais chaque titre apportait ses accents,
+    sa ponctuation et sa longueur — autant d'occasions pour la Merlin de ne
+    plus retrouver le fichier, voire de redémarrer. Un identifiant tiré au sort
+    n'a aucun de ces défauts, et c'est déjà ce que reçoivent les menus.
+
+    Modifie ``items`` sur place et renvoie des triplets ``(titre, avant,
+    après)``. L'ancien nom passe dans ``source_uuid`` : c'est lui qui désigne
+    encore le fichier là où il se trouve aujourd'hui.
+    """
+    changes: list[tuple[str, str, str]] = []
+    for item in items:
+        original = item.get("uuid", "")
+        if not original or is_identifier(original):
+            continue
+        item.setdefault("source_uuid", original)
+        item["uuid"] = new_identifier()
+        changes.append((item.get("title", "") or "(sans titre)", original, item["uuid"]))
+    return changes
 
 
 def repair(
