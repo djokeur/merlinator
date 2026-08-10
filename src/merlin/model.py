@@ -168,7 +168,11 @@ _INT_FIELDS = (
     "limit_time",
     "add_time",
 )
-_STR_FIELDS = ("uuid", "title", "imagepath", "soundpath")
+#: ``source_uuid`` retient le nom que le fichier porte *là où il se trouve
+#: aujourd'hui*, quand il diffère de celui qu'il portera sur la carte. Il doit
+#: traverser l'arbre et les sessions enregistrées, sans quoi on ne saurait plus
+#: où lire le son après un renommage. La playlist binaire, elle, l'ignore.
+_STR_FIELDS = ("uuid", "source_uuid", "title", "imagepath", "soundpath")
 
 
 def normalize(item: dict) -> dict:

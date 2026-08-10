@@ -227,7 +227,8 @@ def adopt_identifiers(items: list[dict]) -> list[tuple[str, str, str]]:
         original = item.get("uuid", "")
         if not original or is_identifier(original):
             continue
-        item.setdefault("source_uuid", original)
+        if not item.get("source_uuid"):
+            item["source_uuid"] = original
         item["uuid"] = new_identifier()
         changes.append((item.get("title", "") or "(sans titre)", original, item["uuid"]))
     return changes
@@ -274,7 +275,8 @@ def repair(
                 counter += 1
 
         taken.add(candidate)
-        item.setdefault("source_uuid", original)
+        if not item.get("source_uuid"):
+            item["source_uuid"] = original
         item["uuid"] = candidate
         changes.append((item.get("title", "") or "(sans titre)", original, candidate))
 

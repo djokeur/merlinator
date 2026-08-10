@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
-from merlin import mp3, names  # noqa: E402
+from merlin import model, mp3, names  # noqa: E402
 
 
 class ForCard(unittest.TestCase):
@@ -184,6 +184,36 @@ class Repair(unittest.TestCase):
     def test_ignores_entries_without_identifier(self):
         items = [{"uuid": "", "title": "Root"}]
         self.assertEqual(names.repair(items), [])
+
+
+class SourceName(unittest.TestCase):
+    """``source_uuid`` doit survivre partout : sans lui, plus moyen de relire
+    le fichier après un renommage."""
+
+    def test_the_model_keeps_it(self):
+        kept = model.normalize({"uuid": "neuf", "source_uuid": "ancien", "title": "T"})
+        self.assertEqual(kept["source_uuid"], "ancien")
+
+    def test_repair_fills_an_empty_field(self):
+        """``normalize`` dépose un champ vide : le remplir demande plus qu'un setdefault."""
+        composed = unicodedata.normalize("NFC", "béton")
+        items = [model.normalize({"uuid": composed, "title": "Béton"})]
+        self.assertEqual(items[0]["source_uuid"], "")
+        names.repair(items)
+        self.assertEqual(items[0]["source_uuid"], composed)
+
+    def test_adopt_fills_an_empty_field(self):
+        items = [model.normalize({"uuid": "La Seine", "title": "La Seine"})]
+        names.adopt_identifiers(items)
+        self.assertEqual(items[0]["source_uuid"], "La Seine")
+
+    def test_an_existing_source_is_never_overwritten(self):
+        """Deux passes de renommage ne doivent pas perdre le nom d'origine."""
+        items = [{"uuid": "La Seine", "title": "La Seine"}]
+        names.adopt_identifiers(items)
+        items[0]["uuid"] = "La Seine bis"
+        names.adopt_identifiers(items)
+        self.assertEqual(items[0]["source_uuid"], "La Seine")
 
 
 class Id3Tag(unittest.TestCase):
