@@ -12,9 +12,10 @@ Tout passe par Qt (``QImage``) : Merlinator n'a plus besoin de Pillow.
 from __future__ import annotations
 
 import os
+import shutil
 import zipfile
 from pathlib import Path
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from PySide6.QtCore import QBuffer, QByteArray, QIODevice, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QImage, QPainter, QPainterPath, QPixmap
@@ -337,6 +338,111 @@ def describe_image(data: bytes) -> str:
 # ---------------------------------------------------------------------------
 
 
+class ExportResult(NamedTuple):
+    """Bilan d'un export : ce qui manquait, ce qui a été écrit, ce qui dormait déjà."""
+
+    missing: list[str]
+    written: int = 0
+    unchanged: int = 0
+
+
+def write_if_changed(target: Path, data: bytes) -> bool:
+    """Écrit ``data`` dans ``target``, sauf si le fichier a déjà ce contenu.
+
+    Renvoie ``True`` si l'écriture a bien eu lieu.
+
+    Réexporter une playlist réécrivait jusqu'ici la totalité des sons et des
+    images, quand bien même un seul titre avait changé — soit, pour une carte
+    pleine, près d'un gigaoctet reposé à l'identique. On compare donc avant
+    d'écrire : la taille d'abord, qui ne coûte qu'un ``stat`` et écarte la
+    plupart des cas, puis le contenu. Lire une carte micro-SD est nettement
+    plus rapide que d'y écrire, et l'use bien moins.
+    """
+    try:
+        if target.stat().st_size == len(data) and target.read_bytes() == data:
+            return False
+    except OSError:
+        pass  # absent, illisible : on écrit, c'est le cas normal
+    target.write_bytes(data)
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Nettoyage de la carte
+# ---------------------------------------------------------------------------
+
+#: Seules ces extensions peuvent être tenues pour orphelines. Une carte Merlin
+#: porte aussi ``sleep.cfg``, ``wifi.cfg``, un dossier ``default`` et les
+#: dossiers système de macOS et de Windows : l'enceinte en a besoin, et un
+#: « efface tout ce qui n'est pas dans la playlist » naïf les emporterait.
+CLEANABLE_EXTENSIONS = (".mp3", ".jpg")
+
+
+def referenced_names(items: list[dict]) -> set[str]:
+    """Tous les noms de fichiers que la playlist désigne, écritures voisines comprises.
+
+    Un fichier peut porter ses accents autrement que la playlist ne les écrit
+    *tout en étant le bon fichier* : le tenir pour orphelin le ferait
+    disparaître à tort. On accepte donc toutes les variantes.
+    """
+    expected: set[str] = set()
+    for item in items:
+        uuid = item.get("uuid", "")
+        if not uuid:
+            continue
+        extensions = [".jpg"]
+        if model.is_sound(item.get("type", 0)):
+            extensions.append(".mp3")
+        for extension in extensions:
+            for variant in names.variants(uuid):
+                expected.add(variant + extension)
+    return expected
+
+
+def orphans(directory: str | os.PathLike, items: list[dict]) -> list[Path]:
+    """Sons et images du dossier que la playlist ne désigne plus, triés par nom.
+
+    Renommer un son laisse son ancien fichier sur la carte : au fil des
+    exports, elle se remplit de doublons que l'enceinte ignore mais qui
+    occupent la place.
+    """
+    expected = referenced_names(items)
+    found: list[Path] = []
+    for path in Path(directory).iterdir():
+        if path.name.startswith("._") or not path.is_file():
+            continue  # métadonnées macOS, dossiers : hors de portée
+        if path.suffix.lower() not in CLEANABLE_EXTENSIONS:
+            continue
+        if path.name not in expected:
+            found.append(path)
+    return sorted(found, key=lambda p: p.name.casefold())
+
+
+def move_aside(paths: list[Path], destination: str | os.PathLike) -> tuple[int, list[str]]:
+    """Déplace des fichiers hors de la carte. Renvoie ``(déplacés, échecs)``.
+
+    Déplacer plutôt qu'effacer : la carte est libérée et rien n'est perdu tant
+    que le dossier de destination existe. Un nom déjà pris dans la destination
+    est décliné plutôt qu'écrasé.
+    """
+    folder = Path(destination)
+    folder.mkdir(parents=True, exist_ok=True)
+    moved = 0
+    failures: list[str] = []
+    for path in paths:
+        target = folder / path.name
+        counter = 2
+        while target.exists():
+            target = folder / f"{path.stem}-{counter}{path.suffix}"
+            counter += 1
+        try:
+            shutil.move(str(path), str(target))
+            moved += 1
+        except OSError as error:
+            failures.append(f"{path.name} — {error}")
+    return moved, failures
+
+
 def _asset_count(items: list[dict]) -> int:
     seen: set[str] = set()
     total = 0
@@ -354,13 +460,14 @@ def export_archive(
     target: str | os.PathLike,
     sound_filter: Callable[[dict, bytes], bytes] | None = None,
     progress: Callable[[int, int, str], bool] | None = None,
-) -> list[str]:
+) -> ExportResult:
     """Écrit playlist.bin + toutes les images et sons dans une archive zip.
 
     ``sound_filter`` permet de ré-encoder un son au passage ; ``progress`` est
     appelé avant chaque fichier et peut renvoyer ``False`` pour interrompre.
-    Renvoie la liste des fichiers introuvables (l'archive est produite malgré
-    tout, sans eux).
+    Les fichiers introuvables sont signalés dans le bilan ; l'archive est
+    produite malgré tout, sans eux. Une archive naissant vide, rien n'y est
+    jamais « inchangé ».
     """
     missing: list[str] = []
     total = _asset_count(items)
@@ -376,7 +483,7 @@ def export_archive(
                 name = f"{uuid}.jpg"
                 step += 1
                 if progress is not None and not progress(step, total, name):
-                    return missing
+                    return ExportResult(missing, len(written))
                 if name not in written:
                     data = image_bytes(item)
                     if data is None:
@@ -395,7 +502,7 @@ def export_archive(
                 name = f"{uuid}.mp3"
                 step += 1
                 if progress is not None and not progress(step, total, name):
-                    return missing
+                    return ExportResult(missing, len(written))
                 if name not in written:
                     data = sound_bytes(item)
                     if data is None:
@@ -417,7 +524,7 @@ def export_archive(
 
         playlist_io.write_playlist(_Sink(), items)
         zfile.writestr("playlist.bin", bytes(payload))
-    return missing
+    return ExportResult(missing, len(written))
 
 
 def export_covers_beside(
@@ -425,9 +532,15 @@ def export_covers_beside(
     directory: str | os.PathLike,
     sound_filter: Callable[[dict, bytes], bytes] | None = None,
     progress: Callable[[int, int, str], bool] | None = None,
-) -> list[str]:
-    """Écrit les images et sons à côté d'un playlist.bin exporté."""
+) -> ExportResult:
+    """Écrit les images et sons à côté d'un playlist.bin exporté.
+
+    Un fichier déjà présent et identique n'est pas réécrit : voir
+    ``write_if_changed``. Réexporter après avoir changé trois titres ne coûte
+    donc plus que la relecture de la carte.
+    """
     missing: list[str] = []
+    written = unchanged = 0
     directory = Path(directory)
     total = _asset_count(items)
     step = 0
@@ -438,7 +551,7 @@ def export_covers_beside(
         if item.get("imagepath"):
             step += 1
             if progress is not None and not progress(step, total, f"{uuid}.jpg"):
-                return missing
+                return ExportResult(missing, written, unchanged)
             data = image_bytes(item)
             if data is None:
                 missing.append(f"{uuid}.jpg")
@@ -449,16 +562,22 @@ def export_covers_beside(
                         missing.append(f"{uuid}.jpg")
                         continue
                     data = converted
-                (directory / f"{uuid}.jpg").write_bytes(data)
+                if write_if_changed(directory / f"{uuid}.jpg", data):
+                    written += 1
+                else:
+                    unchanged += 1
         if item.get("soundpath"):
             step += 1
             if progress is not None and not progress(step, total, f"{uuid}.mp3"):
-                return missing
+                return ExportResult(missing, written, unchanged)
             data = sound_bytes(item)
             if data is None:
                 missing.append(f"{uuid}.mp3")
             else:
                 if sound_filter is not None:
                     data = sound_filter(item, data)
-                (directory / f"{uuid}.mp3").write_bytes(data)
-    return missing
+                if write_if_changed(directory / f"{uuid}.mp3", data):
+                    written += 1
+                else:
+                    unchanged += 1
+    return ExportResult(missing, written, unchanged)

@@ -95,5 +95,122 @@ class CoverBeside(unittest.TestCase):
         self.assertIsNone(media.cover_beside(sound))
 
 
+@unittest.skipIf(media is None, "PySide6 n'est pas installé")
+class WriteIfChanged(unittest.TestCase):
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory(prefix="merlinator-test-")
+        self.folder = Path(self._temp.name)
+        self.addCleanup(self._temp.cleanup)
+
+    def test_an_absent_file_is_written(self):
+        cible = self.folder / "neuf.mp3"
+        self.assertTrue(media.write_if_changed(cible, b"du son"))
+        self.assertEqual(cible.read_bytes(), b"du son")
+
+    def test_identical_content_is_left_alone(self):
+        cible = self.folder / "pareil.mp3"
+        cible.write_bytes(b"du son")
+        avant = cible.stat().st_mtime_ns
+        self.assertFalse(media.write_if_changed(cible, b"du son"))
+        self.assertEqual(cible.stat().st_mtime_ns, avant)
+
+    def test_different_content_of_the_same_length_is_written(self):
+        """La taille seule ne suffit pas à conclure : il faut comparer."""
+        cible = self.folder / "meme taille.mp3"
+        cible.write_bytes(b"aaaa")
+        self.assertTrue(media.write_if_changed(cible, b"bbbb"))
+        self.assertEqual(cible.read_bytes(), b"bbbb")
+
+    def test_a_shorter_content_is_written(self):
+        cible = self.folder / "plus court.mp3"
+        cible.write_bytes(b"aaaaaaaa")
+        self.assertTrue(media.write_if_changed(cible, b"aaaa"))
+        self.assertEqual(cible.read_bytes(), b"aaaa")
+
+
+@unittest.skipIf(media is None, "PySide6 n'est pas installé")
+class Orphans(unittest.TestCase):
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory(prefix="merlinator-carte-")
+        self.folder = Path(self._temp.name)
+        self.addCleanup(self._temp.cleanup)
+        # La destination doit être un dossier à nous : la placer dans le temp
+        # partagé du système la ferait survivre d'une exécution à l'autre.
+        self._out = tempfile.TemporaryDirectory(prefix="merlinator-ailleurs-")
+        self.elsewhere = Path(self._out.name)
+        self.addCleanup(self._out.cleanup)
+
+    def _card(self):
+        """Une carte : deux entrées référencées, plus divers intrus."""
+        from merlin import model, names
+
+        garde = names.new_identifier()
+        muet = names.new_identifier()
+        items = [
+            {"uuid": garde, "type": model.KIND_SOUND, "title": "Gardé"},
+            {"uuid": muet, "type": model.KIND_MENU, "title": "Un menu"},
+        ]
+        for nom in (f"{garde}.mp3", f"{garde}.jpg", f"{muet}.jpg"):
+            (self.folder / nom).write_bytes(b"x")
+        for nom in ("playlist.bin", "sleep.cfg", "wifi.cfg", "._cache.mp3"):
+            (self.folder / nom).write_bytes(b"x")
+        (self.folder / "default").mkdir()
+        return items
+
+    def test_only_unreferenced_sounds_and_images_are_orphans(self):
+        items = self._card()
+        (self.folder / "Ancien nom.mp3").write_bytes(b"x")
+        (self.folder / "Maggy.jpg").write_bytes(b"x")
+
+        noms = [p.name for p in media.orphans(self.folder, items)]
+        self.assertEqual(noms, ["Ancien nom.mp3", "Maggy.jpg"])
+
+    def test_the_speaker_own_files_are_never_touched(self):
+        """sleep.cfg, wifi.cfg, playlist.bin, default : l'enceinte en a besoin."""
+        items = self._card()
+        noms = {p.name for p in media.orphans(self.folder, items)}
+        self.assertFalse(noms & {"playlist.bin", "sleep.cfg", "wifi.cfg", "default", "._cache.mp3"})
+
+    def test_a_menu_has_no_sound_to_keep(self):
+        """Une image de menu compte ; un .mp3 du même nom serait bien orphelin."""
+        items = self._card()
+        menu = items[1]["uuid"]
+        (self.folder / f"{menu}.mp3").write_bytes(b"x")
+        self.assertIn(f"{menu}.mp3", [p.name for p in media.orphans(self.folder, items)])
+
+    def test_a_file_named_in_the_other_unicode_form_is_kept(self):
+        """Le piège : ce fichier EST le bon, l'effacer serait une perte sèche."""
+        from merlin import model
+
+        nom = unicodedata.normalize("NFC", "Laisse béton")
+        items = [{"uuid": nom, "type": model.KIND_SOUND, "title": "Béton"}]
+        (self.folder / (unicodedata.normalize("NFD", nom) + ".mp3")).write_bytes(b"x")
+        self.assertEqual(media.orphans(self.folder, items), [])
+
+    def test_move_aside_empties_the_card_without_losing_anything(self):
+        items = self._card()
+        (self.folder / "Ancien nom.mp3").write_bytes(b"contenu")
+        ailleurs = self.elsewhere / "mis-de-cote"
+
+        deplaces, echecs = media.move_aside(media.orphans(self.folder, items), ailleurs)
+
+        self.assertEqual((deplaces, echecs), (1, []))
+        self.assertFalse((self.folder / "Ancien nom.mp3").exists())
+        self.assertEqual((ailleurs / "Ancien nom.mp3").read_bytes(), b"contenu")
+        self.assertEqual(media.orphans(self.folder, items), [])
+
+    def test_move_aside_never_overwrites_at_the_destination(self):
+        items = self._card()
+        (self.folder / "Doublon.mp3").write_bytes(b"le nouveau")
+        ailleurs = self.elsewhere / "deja-pris"
+        ailleurs.mkdir()
+        (ailleurs / "Doublon.mp3").write_bytes(b"le precedent")
+
+        media.move_aside(media.orphans(self.folder, items), ailleurs)
+
+        self.assertEqual((ailleurs / "Doublon.mp3").read_bytes(), b"le precedent")
+        self.assertEqual((ailleurs / "Doublon-2.mp3").read_bytes(), b"le nouveau")
+
+
 if __name__ == "__main__":
     unittest.main()

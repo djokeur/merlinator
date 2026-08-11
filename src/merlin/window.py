@@ -53,6 +53,18 @@ ARCHIVE_FILTER = "Archive zip (*.zip)"
 IMPORT_FILTER = "Playlist ou archive (*.bin *.zip);;Playlist Merlin (*.bin);;Archive zip (*.zip)"
 
 
+def _copy_summary(result: media.ExportResult) -> str:
+    """Complément de message : ce qui a été écrit, ce qui était déjà en place."""
+    if not result.written and not result.unchanged:
+        return ""
+    pieces = []
+    if result.written:
+        pieces.append(f"{plural(result.written, 'fichier')} écrits")
+    if result.unchanged:
+        pieces.append(f"{result.unchanged} déjà à jour")
+    return " · " + ", ".join(pieces)
+
+
 class MainWindow(QMainWindow):
 
     def __init__(self, theme_name: str = "light"):
@@ -123,6 +135,7 @@ class MainWindow(QMainWindow):
         self.help_menu = QMenu(self)
         self.help_menu.addAction("Raccourcis clavier", lambda: dialogs.shortcuts(self))
         self.help_menu.addAction("Dossier des fichiers convertis", self.open_conversions_folder)
+        self.help_menu.addAction("Nettoyer la carte micro-SD…", self.clean_card)
         self.help_menu.addAction("À propos de Merlinator", lambda: dialogs.about(self))
         self.help_button.setMenu(self.help_menu)
 
@@ -601,13 +614,13 @@ class MainWindow(QMainWindow):
             dialogs.warn(self, "Export impossible", "Le fichier n'a pas pu être écrit.", str(error))
             return
 
-        missing: list[str] = []
+        result = media.ExportResult([])
         if self._ask_copy_assets():
             audio_filter = self._plan_conversion(items, repairs)
             if audio_filter is not False:
                 folder = Path(path).parent
                 try:
-                    missing = self._with_progress(
+                    result = self._with_progress(
                         "Copie des images et des sons…",
                         lambda progress: media.export_covers_beside(
                             items, folder, audio_filter, progress
@@ -617,8 +630,10 @@ class MainWindow(QMainWindow):
                     dialogs.warn(
                         self, "Copie incomplète", "Les fichiers n'ont pas tous pu être copiés.", str(error)
                     )
-        dialogs.report_missing(self, missing)
-        self.statusBar().showMessage(f"Playlist exportée · {Path(path).name}", 5000)
+        dialogs.report_missing(self, result.missing)
+        self.statusBar().showMessage(
+            f"Playlist exportée · {Path(path).name}{_copy_summary(result)}", 6000
+        )
 
     def _ask_copy_assets(self) -> bool:
         from PySide6.QtWidgets import QMessageBox
@@ -653,14 +668,14 @@ class MainWindow(QMainWindow):
         if audio_filter is False:
             return
         try:
-            missing = self._with_progress(
+            result = self._with_progress(
                 "Écriture de l'archive…",
                 lambda progress: media.export_archive(items, path, audio_filter, progress),
             )
         except (OSError, playlist_io.PlaylistFormatError) as error:
             dialogs.warn(self, "Export impossible", "L'archive n'a pas pu être écrite.", str(error))
             return
-        dialogs.report_missing(self, missing)
+        dialogs.report_missing(self, result.missing)
         self.statusBar().showMessage(f"Archive exportée · {Path(path).name}", 5000)
 
     # ------------------------------------------------------------------
@@ -895,6 +910,84 @@ class MainWindow(QMainWindow):
 
     def open_conversions_folder(self) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(conformity.conversions_dir())))
+
+    def clean_card(self) -> None:
+        """Sort de la carte les sons et images que sa playlist ne désigne plus.
+
+        On se fie au ``playlist.bin`` posé sur la carte, et non à ce qui est
+        ouvert dans Merlinator : c'est lui que l'enceinte lira, et lui seul dit
+        quels fichiers comptent encore. Une playlist en cours d'édition, elle,
+        peut désigner des fichiers qui n'y sont pas encore.
+        """
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Choisir la racine de la carte micro-SD",
+            str(self.playlist_dir or Path.home()),
+        )
+        if not folder:
+            return
+
+        card = Path(folder)
+        playlist = card / "playlist.bin"
+        if not playlist.exists():
+            dialogs.warn(
+                self,
+                "Ce n'est pas une carte Merlin",
+                "Aucun playlist.bin dans ce dossier.",
+                "Choisissez la racine de la carte micro-SD, celle qui contient "
+                "playlist.bin à côté des sons et des images.",
+            )
+            return
+
+        try:
+            with open(playlist, "rb") as stream:
+                items = playlist_io.read_playlist(stream)
+            found = media.orphans(card, items)
+        except (OSError, playlist_io.PlaylistFormatError) as error:
+            dialogs.warn(self, "Lecture impossible", "La carte n'a pas pu être analysée.", str(error))
+            return
+
+        if not found:
+            dialogs.inform(
+                self,
+                "Rien à nettoyer",
+                "La carte ne porte que ce que sa playlist désigne.",
+            )
+            return
+
+        if not dialogs.confirm_cleanup(self, found, self.palette_):
+            return
+
+        destination = QFileDialog.getExistingDirectory(
+            self, "Où mettre les fichiers de côté ?", str(Path.home())
+        )
+        if not destination:
+            return
+        if Path(destination) == card:
+            dialogs.warn(
+                self,
+                "Destination impossible",
+                "Le dossier choisi est la carte elle-même.",
+                "Choisissez un dossier sur votre ordinateur, sinon les fichiers "
+                "ne quitteraient pas la carte.",
+            )
+            return
+
+        moved, failures = media.move_aside(found, destination)
+        if failures:
+            dialogs.warn(
+                self,
+                "Déplacement incomplet",
+                f"{plural(len(failures), 'fichier')} n'a pas pu être déplacé."
+                if len(failures) == 1
+                else f"{plural(len(failures), 'fichier')} n'ont pas pu être déplacés.",
+                "\n".join(failures),
+            )
+        self.statusBar().showMessage(
+            f"Carte nettoyée · {plural(moved, 'fichier')} déplacés vers "
+            f"{Path(destination).name}",
+            8000,
+        )
 
     def choose_cover(self) -> None:
         selected = self.tree.selected()

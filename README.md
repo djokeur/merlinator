@@ -132,6 +132,21 @@ Une **session** (`Ctrl+S`) enregistre un travail en cours dans un fichier
 `.json`, sans toucher à la carte. Les sessions produites par Merlinator 1.x
 restent lisibles.
 
+### Nettoyer la carte
+
+Renommer un son laisse son ancien fichier sur la carte : au fil des exports,
+elle se remplit de doublons que l'enceinte ignore mais qui occupent la place.
+**Nettoyer la carte micro-SD…**, dans le menu d'aide, liste les sons et images
+que le `playlist.bin` de la carte ne désigne plus, et propose de les mettre de
+côté dans un dossier de votre choix.
+
+Ils sont *déplacés*, jamais effacés : la carte est libérée et rien n'est perdu
+tant que ce dossier existe. Seuls les `.mp3` et les `.jpg` sont concernés —
+`playlist.bin`, `sleep.cfg`, `wifi.cfg` et le dossier `default` ne sont jamais
+touchés, l'enceinte en a besoin. Un fichier dont les accents ne sont pas écrits
+dans la même forme que dans la playlist est reconnu comme le bon fichier, et
+gardé.
+
 ### Raccourcis clavier
 
 | Raccourci | Action | | Raccourci | Action |
@@ -214,6 +229,13 @@ trop lourde, nom de fichier hasardeux, titre mal accentué, fichier introuvable
 Seul le ré-encodage audio est facultatif, parce qu'il dégrade un peu le son.
 Les autres corrections s'appliquent toujours : elles ne perdent rien, et
 l'enceinte ne saurait s'en passer.
+
+**Un fichier déjà en place et identique n'est pas réécrit.** Réexporter après
+avoir changé trois titres ne recopie plus toute la carte : Merlinator compare
+la taille, puis le contenu, et ne pose que ce qui diffère. Lire une carte
+micro-SD est bien plus rapide que d'y écrire, et l'use bien moins. La barre
+d'état indique combien de fichiers ont été écrits et combien étaient déjà à
+jour.
 
 Les fichiers d'origine ne sont jamais modifiés : seule la copie écrite sur la
 carte micro-SD (ou dans l'archive) est mise au format. L'analyse audio est

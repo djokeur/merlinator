@@ -8,6 +8,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
@@ -292,6 +294,91 @@ def check_conformity(
     if dialog.exec() != QDialog.Accepted:
         return None
     return dialog.choice
+
+
+def _human(size: float) -> str:
+    for unit in ("o", "ko", "Mo", "Go"):
+        if size < 1024 or unit == "Go":
+            return f"{size:.0f} o" if unit == "o" else f"{size:.1f} {unit}"
+        size /= 1024
+    return ""
+
+
+class CleanupDialog(QDialog):
+    """Sons et images d'une carte que sa playlist ne désigne plus.
+
+    Renvoie ``True`` s'il faut les mettre de côté.
+    """
+
+    def __init__(self, parent: QWidget, orphans: list[Path], palette: theme.Palette):
+        super().__init__(parent)
+        self.orphans = orphans
+
+        self.setWindowTitle("Nettoyer la carte")
+        self.setMinimumSize(620, 400)
+
+        total = sum(path.stat().st_size for path in orphans)
+        heading = QLabel("<b>Fichiers que la playlist ne désigne plus</b>")
+        summary = QLabel(
+            f"{plural(len(orphans), 'fichier')} "
+            f"{'occupe' if len(orphans) == 1 else 'occupent'} {_human(total)} "
+            "sans que l'enceinte y touche jamais."
+        )
+        summary.setObjectName("Hint")
+        summary.setWordWrap(True)
+
+        table = QTreeWidget()
+        table.setObjectName("ReportTable")
+        table.setColumnCount(2)
+        table.setHeaderLabels(["Fichier", "Taille"])
+        table.setRootIsDecorated(False)
+        table.setUniformRowHeights(True)
+        for path in orphans:
+            row = QTreeWidgetItem([path.name, _human(path.stat().st_size)])
+            son = path.suffix.lower() == ".mp3"
+            row.setIcon(0, icons.icon("note" if son else "image", palette.dim, 15))
+            table.addTopLevelItem(row)
+        table.header().setSectionResizeMode(0, QHeaderView.Stretch)
+        table.header().setSectionResizeMode(1, QHeaderView.ResizeToContents)
+
+        note = QLabel(
+            "Ils viennent des sons renommés au fil des exports : l'ancien fichier "
+            "reste sur la carte, ignoré par l'enceinte mais encombrant.<br>"
+            "Merlinator les <b>déplace</b> vers un dossier de votre choix plutôt que "
+            "de les effacer — la carte est libérée, et rien n'est perdu tant que ce "
+            "dossier existe.<br>"
+            "<b>playlist.bin, sleep.cfg, wifi.cfg</b> et le dossier <b>default</b> "
+            "ne sont jamais touchés : l'enceinte en a besoin."
+        )
+        note.setObjectName("Hint")
+        note.setWordWrap(True)
+        note.setTextFormat(Qt.RichText)
+
+        move = ActionButton("Mettre de côté…", "export", palette, "primary")
+        move.clicked.connect(self.accept)
+        move.setDefault(True)
+        cancel = ActionButton("Ne rien faire", "close", palette)
+        cancel.clicked.connect(self.reject)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        buttons.addStretch(1)
+        buttons.addWidget(cancel)
+        buttons.addWidget(move)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 16)
+        layout.setSpacing(10)
+        layout.addWidget(heading)
+        layout.addWidget(summary)
+        layout.addWidget(table, 1)
+        layout.addWidget(note)
+        layout.addLayout(buttons)
+
+
+def confirm_cleanup(parent: QWidget, orphans: list[Path], palette: theme.Palette) -> bool:
+    """Montre les orphelins ; renvoie ``True`` s'il faut les mettre de côté."""
+    return CleanupDialog(parent, orphans, palette).exec() == QDialog.Accepted
 
 
 def about(parent: QWidget) -> None:
