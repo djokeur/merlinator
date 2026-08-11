@@ -790,6 +790,7 @@ class MainWindow(QMainWindow):
             parent, index = None, -1
 
         last = None
+        covers = 0
         for source, playable in resolved:
             # Le nom du fichier sur la carte est tiré au sort ; c'est le titre,
             # lui, qui reprend celui du fichier d'origine. macOS rend un nom de
@@ -798,6 +799,14 @@ class MainWindow(QMainWindow):
                 names.for_display(source.stem), model.MAX_TITLE_BYTES
             )
             data = model.new_sound(title, str(playable))
+
+            # Une image du même nom, posée à côté du son, devient sa pochette.
+            # On la cherche auprès du fichier d'origine : c'est là qu'elle se
+            # trouve, pas auprès du MP3 issu d'une conversion.
+            cover = media.cover_beside(source)
+            if cover is not None:
+                data["imagepath"] = str(cover)
+                covers += 1
             last = self.tree.add_item(data, parent, index)
             if index >= 0:
                 index += 1
@@ -807,6 +816,13 @@ class MainWindow(QMainWindow):
             self.tree.setCurrentItem(last)
             self.tree.scrollToItem(last)
         self.mark_dirty()
+
+        if covers:
+            self.statusBar().showMessage(
+                f"{plural(covers, 'pochette')} "
+                f"{'trouvée' if covers == 1 else 'trouvées'} à côté des sons ajoutés.",
+                6000,
+            )
 
     def _to_mp3(self, sources: list[Path]) -> list[tuple[Path, Path]]:
         """Ramène une sélection de fichiers à des MP3 lisibles par la Merlin.

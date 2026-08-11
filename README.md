@@ -119,6 +119,9 @@ peut parfaitement jouer ce rôle.
    Le bouton **Sons** accepte aussi bien un MP3 qu'un WAV, un FLAC, un M4A —
    ou carrément une vidéo (MP4, MKV, MOV, AVI…), dont seule la bande son est
    extraite. Tout ce qui n'est pas déjà un MP3 est converti à la volée.
+   Si une image porte le même nom que le son, dans le même dossier
+   (`Zigalou.mp3` et `Zigalou.jpg`), elle devient sa pochette sans rien avoir à
+   demander — y compris quand vous ajoutez toute une fournée d'un coup.
 3. **Exporter** : `Exporter playlist.bin` (`Ctrl+E`) écrit le fichier de
    playlist et propose de copier à côté les images et les sons ; `Exporter une
    archive zip` (`Ctrl+Maj+E`) produit une archive contenant l'ensemble.
@@ -175,6 +178,12 @@ fichier produit est déposé dans un dossier de travail propre à l'application,
 que le menu d'aide permet d'ouvrir. Le son reçoit un identifiant tiré au sort,
 et son titre reprend le nom du fichier d'origine, borné à 66 octets pendant la
 frappe avec le compteur sous le champ.
+
+Une image du même nom posée dans le même dossier — `.jpg`, `.jpeg`, `.png`,
+`.bmp` ou `.webp` — devient automatiquement la pochette du son. Elle est
+cherchée auprès du fichier d'origine, et non du MP3 issu d'une conversion, et
+n'est retenue que si elle se décode réellement : une pochette illisible ne vaut
+pas mieux que pas de pochette, et ne se signalerait qu'à l'export.
 
 **À l'import.** Une carte gravée par une version antérieure porte des fichiers
 nommés d'après leur titre. Merlinator leur attribue un identifiant une bonne
@@ -235,6 +244,7 @@ src/
     window.py          fenêtre principale
 tests/
   test_names.py        noms de fichiers, accents et étiquettes ID3
+  test_media.py        pochette trouvée à côté du son (demande Qt)
 ```
 
 `playlist_io.py`, `mp3.py` et `names.py` ne dépendent que de la bibliothèque

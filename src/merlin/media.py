@@ -295,6 +295,35 @@ def cover_is_compliant(data: bytes) -> bool:
     )
 
 
+#: Extensions d'image reconnues, dans l'ordre où on les essaie. Les mêmes que
+#: le sélecteur de pochette : tout ce que Qt sait décoder est acceptable,
+#: puisque l'export ramène de toute façon l'image en JPEG 128×128.
+COVER_EXTENSIONS = ("jpg", "jpeg", "png", "bmp", "webp")
+
+
+def cover_beside(sound: Path) -> Path | None:
+    """Image portant le même nom que ``sound``, dans le même dossier.
+
+    « Renaud - Laisse béton.mp3 » adopte « Renaud - Laisse béton.jpg » sans
+    qu'on ait à le demander. On vérifie que l'image se décode : un fichier
+    abîmé ou mal nommé ne vaut pas mieux que pas de pochette du tout, et il ne
+    se signalerait qu'au moment de l'export.
+    """
+    for extension in COVER_EXTENSIONS:
+        for candidate in (extension, extension.upper()):
+            # ``_existing_path`` rattrape au passage les accents écrits dans
+            # une autre forme que celle du nom du son.
+            found = _existing_path(str(sound.with_suffix(f".{candidate}")))
+            if found is None:
+                continue
+            try:
+                if encode_cover(found.read_bytes()) is not None:
+                    return found
+            except OSError:
+                continue
+    return None
+
+
 def describe_image(data: bytes) -> str:
     image = QImage.fromData(QByteArray(data))
     if image.isNull():
