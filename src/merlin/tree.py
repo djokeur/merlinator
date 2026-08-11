@@ -123,8 +123,7 @@ class RowDelegate(QStyledItemDelegate):
         heart_zone = 30 if self.show_heart else 8
         text_w = max(40, rect.right() - text_x - heart_zone)
 
-        title_font = QFont(option.font)
-        title_font.setPointSizeF(option.font.pointSizeF() + 0.5)
+        title_font = theme.resized_font(option.font, 0.5)
         title_font.setWeight(QFont.DemiBold)
         painter.setFont(title_font)
         painter.setPen(QPen(QColor(p.text)))
@@ -133,8 +132,7 @@ class RowDelegate(QStyledItemDelegate):
         )
         painter.drawText(text_x, rect.y() + 12, text_w, 20, Qt.AlignLeft | Qt.AlignVCenter, title)
 
-        sub_font = QFont(option.font)
-        sub_font.setPointSizeF(max(7.5, option.font.pointSizeF() - 1.5))
+        sub_font = theme.resized_font(option.font, -1.5)
         painter.setFont(sub_font)
         painter.setPen(QPen(QColor(p.dim)))
         subtitle = painter.fontMetrics().elidedText(self._subtitle(item), Qt.ElideRight, text_w)

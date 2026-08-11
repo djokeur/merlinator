@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QFont, QPalette
 
 
 @dataclass(frozen=True)
@@ -100,6 +100,36 @@ ROW_HEIGHT = 58
 THUMB_SIZE = 42
 COVER_SIZE = 168
 RADIUS = 14
+
+
+#: Un point typographique vaut quatre tiers de pixel.
+_PIXELS_PER_POINT = 4 / 3
+
+
+def resized_font(base: QFont, delta_points: float, minimum_points: float = 7.5) -> QFont:
+    """Police dérivée de ``base``, décalée de ``delta_points``.
+
+    La feuille de style dimensionne tout en pixels. Or une police réglée en
+    pixels renvoie ``-1`` à ``pointSizeF()`` : lui ajouter un demi-point
+    donnait ``-0.5``, que Qt refusait en se plaignant à chaque repeint — soit,
+    pour un délégué qui redessine au survol, à chaque mouvement de souris. Et
+    la police réduite, elle, se retrouvait figée au minimum au lieu de suivre
+    la taille de base.
+
+    On décale donc dans l'unité que la police emploie réellement.
+    """
+    font = QFont(base)
+    if base.pointSizeF() > 0:
+        font.setPointSizeF(max(minimum_points, base.pointSizeF() + delta_points))
+    elif base.pixelSize() > 0:
+        font.setPixelSize(
+            max(
+                round(minimum_points * _PIXELS_PER_POINT),
+                base.pixelSize() + round(delta_points * _PIXELS_PER_POINT),
+            )
+        )
+    # Ni points ni pixels : police par défaut du système, on n'y touche pas.
+    return font
 
 
 def qpalette(p: Palette) -> QPalette:

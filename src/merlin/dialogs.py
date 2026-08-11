@@ -439,6 +439,8 @@ def shortcuts(parent: QWidget) -> None:
     )
     box = QMessageBox(parent)
     box.setWindowTitle("Raccourcis clavier")
-    box.setTextFormat(1)
-    box.setText(f"<h3>Raccourcis clavier</h3><table>{rows}</table>")
+    box.setTextFormat(Qt.RichText)
+    box.setText("<h3>Raccourcis clavier</h3>")
+    # Le texte principal est rendu tout en gras : la table va en secondaire.
+    box.setInformativeText(f"<table>{rows}</table>")
     box.exec()

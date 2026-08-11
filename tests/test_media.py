@@ -4,10 +4,10 @@
 # "MIT License Agreement". Please see the LICENSE file
 # that should have been included as part of this package.
 
-"""Pochette trouvée à côté du son.
+"""Ce qui demande Qt : pochettes, écriture de la carte, polices, dialogues.
 
-Ces tests-là demandent Qt, contrairement à ``test_names.py`` : ils sont ignorés
-si PySide6 n'est pas installé, pour que la suite reste lançable sans lui.
+Contrairement à ``test_names.py``, ces tests sont ignorés si PySide6 n'est pas
+installé, pour que la suite reste lançable sans lui.
 """
 
 import os
@@ -21,18 +21,24 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 try:
-    from PySide6.QtGui import QColor, QGuiApplication, QImage
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QColor, QFont, QImage
+    from PySide6.QtWidgets import QApplication, QWidget
 
-    from merlin import media
+    from merlin import dialogs, media, theme
 except ImportError:  # pragma: no cover — PySide6 absent
     media = None
+
+
+def _app():
+    return QApplication.instance() or QApplication([])
 
 
 @unittest.skipIf(media is None, "PySide6 n'est pas installé")
 class CoverBeside(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.app = QGuiApplication.instance() or QGuiApplication([])
+        cls.app = _app()
 
     def setUp(self):
         self._temp = tempfile.TemporaryDirectory(prefix="merlinator-test-")
@@ -210,6 +216,81 @@ class Orphans(unittest.TestCase):
 
         self.assertEqual((ailleurs / "Doublon.mp3").read_bytes(), b"le precedent")
         self.assertEqual((ailleurs / "Doublon-2.mp3").read_bytes(), b"le nouveau")
+
+
+@unittest.skipIf(media is None, "PySide6 n'est pas installé")
+class ResizedFont(unittest.TestCase):
+    """La feuille de style dimensionne en pixels ; une telle police renvoie -1
+    en points, et l'agrandir d'un demi-point donnait une taille négative."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def test_a_pixel_font_is_scaled_in_pixels(self):
+        base = QFont()
+        base.setPixelSize(14)
+
+        self.assertEqual(theme.resized_font(base, 0.5).pixelSize(), 15)
+        self.assertEqual(theme.resized_font(base, -1.5).pixelSize(), 12)
+
+    def test_a_pixel_font_never_asks_for_a_point_size(self):
+        """C'est ce calcul-là qui se plaignait à chaque mouvement de souris."""
+        base = QFont()
+        base.setPixelSize(14)
+        for delta in (0.5, -1.5, -20.0):
+            with self.subTest(delta=delta):
+                grown = theme.resized_font(base, delta)
+                self.assertLess(grown.pointSizeF(), 0)  # reste exprimée en pixels
+                self.assertGreater(grown.pixelSize(), 0)
+
+    def test_a_point_font_is_scaled_in_points(self):
+        base = QFont()
+        base.setPointSizeF(13.0)
+
+        self.assertAlmostEqual(theme.resized_font(base, 0.5).pointSizeF(), 13.5)
+        self.assertAlmostEqual(theme.resized_font(base, -1.5).pointSizeF(), 11.5)
+
+    def test_shrinking_stops_at_the_floor(self):
+        for base, lecture in ((QFont(), lambda f: f.pointSizeF()),):
+            base.setPointSizeF(9.0)
+            self.assertGreaterEqual(lecture(theme.resized_font(base, -40.0)), 7.5)
+
+    def test_a_font_without_a_declared_size_is_left_alone(self):
+        base = QFont()
+        base.setFamily("Helvetica")
+        self.assertEqual(theme.resized_font(base, 0.5).family(), "Helvetica")
+
+
+@unittest.skipIf(media is None, "PySide6 n'est pas installé")
+class Dialogs(unittest.TestCase):
+    """Ouvrir vraiment chaque dialogue : deux d'entre eux ne s'ouvraient plus
+    du tout, PySide6 6.11 refusant l'entier nu passé à setTextFormat."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = _app()
+
+    def _opens(self, ouvrir):
+        parent = QWidget()
+        QTimer.singleShot(0, lambda: [w.close() for w in self.app.topLevelWidgets()])
+        ouvrir(parent)  # ne doit lever aucune exception
+
+    def test_about_opens(self):
+        self._opens(dialogs.about)
+
+    def test_shortcuts_opens(self):
+        self._opens(dialogs.shortcuts)
+
+    def test_cleanup_opens(self):
+        with tempfile.TemporaryDirectory() as dossier:
+            orphelin = Path(dossier) / "Ancien nom.mp3"
+            orphelin.write_bytes(b"x" * 4096)
+            self._opens(
+                lambda parent: dialogs.confirm_cleanup(
+                    parent, [orphelin], theme.THEMES["light"]
+                )
+            )
 
 
 if __name__ == "__main__":
